@@ -38,6 +38,8 @@ import { testPlaybook } from '@core/playbooks/test-run'
 import { usesJev } from '@core/playbooks/schema'
 import { DiagramService } from './services/diagrams'
 import { startPerfWatch } from './services/perfWatch'
+import { startStallProfiler } from './services/stallProfiler'
+import { logDir } from './services/log'
 import { firstRunRoots } from '@core/explore/roots'
 import { setupTraining } from './training'
 
@@ -602,9 +604,11 @@ ${fetchedList.text}`
     win = null
   })
   // freeze diagnosis (docs/DEBUGGING.md "Whole-PC freezes"): main-loop stalls always, per-process ticks with VA_PERF=1
+  const stallProfiler = process.env.VA_PERF ? startStallProfiler(join(logDir(), 'perf'), (m) => log('perf', m)) : null
   startPerfWatch({
     trace: (ev, data) => trace({ ev, sid: agent.currentSessionId, ...data }),
     tick: !!process.env.VA_PERF,
+    onSecond: stallProfiler?.onSecond,
     metrics: () => app.getAppMetrics().map((m) => ({ type: m.type, pid: m.pid, cpu: Math.round(m.cpu.percentCPUUsage), memMB: Math.round(m.memory.privateBytes ?? m.memory.workingSetSize) >> 10 }))
   })
   win.webContents.on('unresponsive', () => trace({ ev: 'perf.unresponsive', sid: agent.currentSessionId, proc: 'renderer' }))

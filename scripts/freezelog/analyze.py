@@ -117,6 +117,51 @@ def app_events(logs: str, start: datetime, end: datetime) -> list[dict]:
     return out
 
 
+def cpu_profiles(logs: str, start: datetime, end: datetime) -> list[str]:
+    """Main-process CPU profiles saved during stalls (VA_PERF=1): the functions that took the time."""
+    out = []
+    d = os.path.join(logs, "perf")
+    if not os.path.isdir(d):
+        return out
+    for name in sorted(os.listdir(d)):
+        p = os.path.join(d, name)
+        if not name.endswith(".cpuprofile"):
+            continue
+        t = datetime.fromtimestamp(os.path.getmtime(p), timezone.utc)
+        if not (start - timedelta(seconds=10) <= t <= end + timedelta(seconds=10)):
+            continue
+        try:
+            prof = json.load(open(p, encoding="utf-8"))
+        except Exception:  # noqa: BLE001
+            continue
+        nodes = {n["id"]: n for n in prof.get("nodes", [])}
+        parent = {c: n["id"] for n in prof.get("nodes", []) for c in n.get("children", [])}
+        self_us: dict[int, float] = {}
+        for sid, dt in zip(prof.get("samples", []), prof.get("timeDeltas", [])):
+            self_us[sid] = self_us.get(sid, 0) + dt
+        by_fn: dict[str, float] = {}
+        for nid, us in self_us.items():
+            cf = nodes[nid]["callFrame"]
+            key = f"{cf.get('functionName') or '(anonymous)'} {os.path.basename(cf.get('url', '')) or ''}:{cf.get('lineNumber', 0) + 1}"
+            by_fn[key] = by_fn.get(key, 0) + us
+        total = sum(by_fn.values()) or 1
+        out.append(f"### {name}")
+        for k, us in sorted(by_fn.items(), key=lambda kv: -kv[1])[:10]:
+            out.append(f"- {us / 1000:8.0f} ms ({100 * us / total:4.1f}%) {k}")
+        # the heaviest JS frame's call path, so it is clear who called it
+        heavy = [(us, nid) for nid, us in self_us.items() if nodes[nid]["callFrame"].get("url")]
+        if heavy:
+            _, nid = max(heavy)
+            path = []
+            while nid in nodes and len(path) < 12:
+                cf = nodes[nid]["callFrame"]
+                if cf.get("functionName") not in ("(root)",):
+                    path.append(f"{cf.get('functionName') or '(anonymous)'} ({os.path.basename(cf.get('url', ''))}:{cf.get('lineNumber', 0) + 1})")
+                nid = parent.get(nid)
+            out.append("  called from: " + " <- ".join(path))
+    return out
+
+
 def brief(e: dict) -> str:
     skip = {"t", "sid", "turn", "ev", "checks", "text", "spokenText", "unspokenText", "metrics", "procs", "userText"}
     kv = " ".join(f"{k}={json.dumps(v)[:60]}" for k, v in e.items() if k not in skip)
@@ -300,6 +345,14 @@ def main() -> None:
         win_ev = [e for e in events if t0 - timedelta(seconds=5) <= e["_t"] <= t1]
         for e in win_ev:
             say(f"- WINDOWS {e['t'][11:19]} {e['provider']} {e['id']}: {e['msg'][:160]}")
+
+    profiles = cpu_profiles(a.logs, start, end)
+    say("")
+    if profiles:
+        say("## Where the main process spent its frozen time (CPU profiles, VA_PERF=1)")
+        lines.extend(profiles)
+    elif app_stalls:
+        say("The app's main process froze but no CPU profile was saved: start the app with VA_PERF=1 to capture one.")
 
     say("")
     say("## Suspects: how often each held in stall seconds vs the rest")

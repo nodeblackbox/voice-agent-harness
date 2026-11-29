@@ -17,6 +17,8 @@ export interface PerfWatchOptions {
   tickMs?: number
   /** Electron's per-process metrics (`app.getAppMetrics()`), mapped; only read on ticks. */
   metrics?: () => ProcessMetric[]
+  /** Called every second with that second's worst main-loop delay (the stall profiler hooks in here). */
+  onSecond?: (maxMs: number) => void
   /** Test seams. */
   histogram?: () => Pick<IntervalHistogram, 'enable' | 'disable' | 'reset' | 'max' | 'percentile'>
   setInterval?: (fn: () => void, ms: number) => unknown
@@ -44,6 +46,7 @@ export function startPerfWatch(opts: PerfWatchOptions): () => void {
     p99 = Math.max(p99, Math.round(h.percentile(99) / 1e6))
     h.reset()
     if (max > STALL_MS) opts.trace('perf.stall', { proc: 'main', ms: max })
+    opts.onSecond?.(max)
     if (opts.tick && ++n % tickEvery === 0) {
       let procs: ProcessMetric[] | undefined
       try {

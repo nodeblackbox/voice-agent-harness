@@ -10,7 +10,9 @@ scripts\freezelog\stop.ps1       # stops it and writes .freezelog\<time>\report.
 ```
 
 Optional: start the app with `$env:VA_PERF = '1'` to add a `perf.tick` to the trace every 5 s (main-loop delay
-and Electron's per-process CPU and memory). Main-loop stalls (`perf.stall`), "window not responding"
+and Electron's per-process CPU and memory) and to save a CPU profile of every main-process freeze of 1 s or
+more to `logs/perf/*.cpuprofile` (at most 8 a run; the report lists the functions that took the time, and
+Chrome DevTools > Performance opens them). Main-loop stalls (`perf.stall`), "window not responding"
 (`perf.unresponsive`) and renderer stalls (`renderer:perf` in app.log) are always recorded.
 
 ## What one line holds
