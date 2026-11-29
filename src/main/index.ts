@@ -400,6 +400,7 @@ ${fetchedList.text}`
     mcp,
     claude: claude.manager,
     diagrams: { library: diagrams.library, check: diagrams.check },
+    linear,
     appDir: () => appDir,
     // the explorer module: copies of files as they were before an edit, and one line per action taken or refused
     explore: {

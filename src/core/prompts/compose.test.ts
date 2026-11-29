@@ -150,4 +150,11 @@ describe('mergeSkills', () => {
     expect(on.live).toContain('Diagrams in this chat\n- "Making tea" (Flowchart, id d1, version 2)')
     expect(on.stable).not.toContain('Making tea')
   })
+
+  it('explains Linear only when its tools exist', () => {
+    expect(composeSystemParts(style('short'), ctx).stable).not.toContain('linear_find_issues')
+    const on = composeSystemParts(style('short'), { ...ctx, toolNames: ['linear_find_issues', 'linear_update_issue'] })
+    expect(on.stable).toContain("Sam's tasks live in Linear")
+    expect(on.stable).toContain('EVI twelve')
+  })
 })

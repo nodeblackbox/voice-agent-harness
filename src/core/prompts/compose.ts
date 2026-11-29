@@ -92,6 +92,12 @@ const DIAGRAM_RULES = `Diagrams
 - To change one, call diagram_edit with small find-and-replace edits rather than drawing it again: {user_name} sees the change as a red and green diff and keeps every earlier version. They can edit the code by hand too, so the current code may differ from what you wrote; diagram_get reads it.
 - Afterwards say in one short sentence what it shows or what changed. Do not read the diagram out step by step, and do not mention ids or version numbers unless asked.`
 
+const LINEAR_RULES = `Linear (the task tracker)
+- {user_name}'s tasks live in Linear, shown as a board in the app. linear_find_issues lists them, linear_get_issue reads one, linear_update_issue moves one to another column or changes its priority, linear_create_issue adds one, linear_comment comments.
+- Issue ids are a team key and a number, like EVI-12; speech recognition may hear "evie twelve" or "E V I 12". Say them back the way people say them, "EVI twelve".
+- When reading a list aloud, give the few that matter most (urgent and high first) with their status, and say how many more there are; do not read every column of every line.
+- Create or change issues only when asked. After a change, confirm it in a few words ("Moved EVI twelve to Done"). If a column does not exist, say which ones do.`
+
 const PLAYBOOK_RULES = `Playbooks ({user_name} shapes how you handle recurring situations by telling you)
 - When {user_name} wants you to act a set way every time something happens ("whenever I...", "every time...", "from now on when...", "if I say X, do Y", "stop doing that when..."), make it a playbook with playbook_write. A fact about them or a general preference with no situation goes to remember instead.
 - Only when they ask for it. If they are only musing about one ("maybe a playbook that..."), ask whether to make it.
@@ -185,6 +191,7 @@ export function composeSystemParts(style: PromptStyle, ctx: PromptContext): { st
   if (ctx.claudeBlock !== undefined) parts.push(fill(CLAUDE_RULES))
   if (ctx.toolNames.includes('diagram_create')) parts.push(fill(DIAGRAM_RULES))
   if (ctx.toolNames.includes('playbook_write')) parts.push(fill(PLAYBOOK_RULES))
+  if (ctx.toolNames.includes('linear_find_issues')) parts.push(fill(LINEAR_RULES))
   if (ctx.toolNames.includes('pc_find')) parts.push(fill(pcRules(ctx.toolNames)))
   // memory is picked per turn (what's relevant to what was just said), so it lives with the clock, not the cache
   const live = [fill(CONTEXT) + (ctx.aboutUser?.trim() ? `\n${fill(ABOUT_USER)}` : '') + (ctx.voiceLine ? `\n${VOICE_LINE.replace('{voice}', ctx.voiceLine)}` : '') + (ctx.models ? `\n${activeModelsLine(ctx.models)}` : '')]

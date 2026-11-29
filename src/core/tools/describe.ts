@@ -82,6 +82,19 @@ export function describeInput(name: string, input: unknown): string {
     case 'claude_files':
     case 'claude_attach':
       return typeof i.session === 'string' ? i.session : ''
+    case 'linear_find_issues':
+      return [typeof i.text === 'string' && i.text ? `“${str(i.text, 40)}”` : '', typeof i.status === 'string' ? i.status : '', Array.isArray(i.priority) ? i.priority.join('/') : '', i.mine ? 'mine' : '']
+        .filter(Boolean)
+        .join(' · ') || 'open issues'
+    case 'linear_get_issue':
+    case 'linear_comment':
+      return typeof i.id === 'string' ? i.id : ''
+    case 'linear_create_issue':
+      return str(i.title, 80)
+    case 'linear_update_issue':
+      return [typeof i.id === 'string' ? i.id : '', typeof i.status === 'string' ? `→ ${i.status}` : '', typeof i.priority === 'string' ? `${i.priority} priority` : '', typeof i.title === 'string' ? `“${str(i.title, 40)}”` : '']
+        .filter(Boolean)
+        .join(' ')
     default: {
       const entries = Object.entries(i)
       return entries.length ? entries.map(([k, v]) => `${k}=${str(v, 40)}`).join(' ') : ''
@@ -197,6 +210,20 @@ export function describeOutput(name: string, output: unknown): { detail?: string
     case 'claude_attach': {
       const r = o as { status?: string; error?: string } | undefined
       return { detail: r?.error ?? r?.status }
+    }
+    case 'linear_find_issues': {
+      const n = (o as { count?: number })?.count ?? 0
+      return { detail: n ? `${n} issue${n === 1 ? '' : 's'}` : 'nothing found' }
+    }
+    case 'linear_get_issue': {
+      const r = o as { issue?: string; status?: string; url?: string } | undefined
+      return r?.url ? { detail: r.status, sources: [{ title: r.issue ?? r.url, url: r.url }] } : {}
+    }
+    case 'linear_create_issue':
+    case 'linear_update_issue':
+    case 'linear_comment': {
+      const r = o as { status?: string; issue?: string; column?: string; priority?: string } | undefined
+      return { detail: [r?.status, r?.issue, r?.column, r?.priority].filter(Boolean).join(' · ') }
     }
     default:
       return { detail: str(o, 90) }

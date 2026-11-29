@@ -45,6 +45,8 @@ import { currentTimeTool } from './tools/time'
 import { memoryTools } from './tools/memory'
 import { diagramContextBlock, diagramTools, type DiagramDeps } from './tools/diagram'
 import { searchTools, type SearchDeps } from './tools/search'
+import { linearTools } from './tools/linear'
+import type { LinearClient } from './linear/client'
 import { exploreTools } from './tools/explore'
 import { EXPLORER_MAX_MS, ExplorerModule, type ExploreAction } from './explore'
 import { mcpTools, type McpBridge } from './tools/mcp-adapter'
@@ -98,6 +100,8 @@ export interface AgentDeps {
   claude?: ClaudeSessionManager
   /** The diagram library and Mermaid's parser; the diagram_* tools exist only when this is set. */
   diagrams?: DiagramDeps
+  /** Linear (task tracker); the linear_* tools exist only when it has a key. */
+  linear?: LinearClient
   /** The folder this app's own source code is in, when it runs from source; the active project when none is picked. */
   appDir?: () => string | null
   /** For the explorer module: where a file's copy goes before an edit (no folder, no edits), and the action log. */
@@ -1787,6 +1791,7 @@ export class Agent {
     if (this.deps.mcp.enabled()) Object.assign(tools, mcpTools(this.deps.mcp))
     if (this.claudeOn(s)) Object.assign(tools, claudeTools(this.deps.claude!))
     if (this.deps.diagrams) Object.assign(tools, diagramTools(this.deps.diagrams, () => this.sessionId))
+    if (this.deps.linear?.configured) Object.assign(tools, linearTools(this.deps.linear))
     const admin = this.deps.playbookAdmin
     if (admin) {
       Object.assign(

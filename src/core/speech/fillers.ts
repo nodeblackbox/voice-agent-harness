@@ -14,6 +14,11 @@ const BY_TOOL: Record<string, string[]> = {
   pc_read: ['Let me read that.', 'One sec, opening it.'],
   pc_grep: ['Let me search through those files.'],
   pc_explore: ['Let me have a look around.', 'Give me a moment, I will dig through your files.'],
+  linear_find_issues: ['Let me check Linear.', 'One sec, looking at your board.'],
+  linear_get_issue: ['Let me pull that one up.', 'One sec, opening it.'],
+  linear_create_issue: ['Adding that now.', 'Putting it on the board.'],
+  linear_update_issue: ['Updating that.', 'Moving it now.'],
+  linear_comment: ['Adding the comment.'],
   default: ['Hold on.', 'One sec.', 'Let me check.']
 }
 
@@ -74,7 +79,12 @@ export function toolLabel(toolName: string): string {
       claude_recent: 'Looking at your other sessions',
       claude_attach: 'Bringing that session in',
       claude_mode: 'Switching its mode',
-      claude_details: 'Reading the details'
+      claude_details: 'Reading the details',
+      linear_find_issues: 'Checking Linear',
+      linear_get_issue: 'Reading an issue',
+      linear_create_issue: 'Creating an issue',
+      linear_update_issue: 'Updating an issue',
+      linear_comment: 'Commenting on an issue'
     }[toolName] ?? toolName
   )
 }
