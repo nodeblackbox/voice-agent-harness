@@ -171,6 +171,8 @@ export interface VoiceAgentApi {
     deleteNote(noteId: number): Promise<boolean>
     /** The one-line description on the project's card ('' clears it). */
     setDescription(id: string, description: string): Promise<Project[]>
+    /** Pin a project to the top of the Projects panel, or unpin it. */
+    setPinned(id: string, pinned: boolean): Promise<Project[]>
     /** Tie a Claude Code session to the project, or let go of it. */
     linkSession(id: string, sessionId: string): Promise<Project[]>
     unlinkSession(id: string, sessionId: string): Promise<Project[]>

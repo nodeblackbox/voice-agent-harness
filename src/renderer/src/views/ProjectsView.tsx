@@ -1,7 +1,8 @@
 /** Projects: a list of project cards on the left; the selected project's File Explorer and Notes on the right (same shape as the Claude Code view). */
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { FolderKanban, Plus } from 'lucide-react'
 import type { Project } from '@shared/types'
+import { orderProjects } from '@shared/projects'
 import { T } from '../theme'
 import { useStore } from '../state/store'
 import { Btn, Empty } from '../components/primitives'
@@ -20,7 +21,12 @@ export function ProjectsView() {
   const [adding, setAdding] = useState(false)
 
   useEffect(() => void reloadProjects(), [reloadProjects])
-  const current = projects.find((p) => p.id === focus) ?? projects[0]
+  const ordered = useMemo(() => orderProjects(projects), [projects])
+  const current = projects.find((p) => p.id === focus) ?? ordered[0]
+  const togglePin = async (id: string, pinned: boolean): Promise<void> => {
+    await window.api.projects.setPinned(id, pinned)
+    await reloadProjects()
+  }
   const activeId = settings?.projectId ?? ''
 
   const save = async (f: ProjectFormValue) => {
@@ -59,8 +65,8 @@ export function ProjectsView() {
         </div>
         {adding && <ProjectForm initial={{ name: '', description: '', path: '', defaultStyleId: '' }} onSave={(f) => void save(f)} onCancel={() => setAdding(false)} />}
         {projects.length === 0 && !adding && <Empty>No projects yet. Tap Add, or say “add a project called landing page”.</Empty>}
-        {projects.map((p) => (
-          <ProjectCard key={p.id} project={p} sessions={sessions} selected={p.id === current?.id} active={p.id === activeId} onClick={() => setFocus(p.id)} />
+        {ordered.map((p) => (
+          <ProjectCard key={p.id} project={p} sessions={sessions} selected={p.id === current?.id} active={p.id === activeId} onClick={() => setFocus(p.id)} onPin={() => void togglePin(p.id, !p.pinned)} />
         ))}
       </aside>
       <main className="flex flex-1 min-w-0 min-h-0" aria-label="Project details">

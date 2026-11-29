@@ -14,6 +14,8 @@ export type CcPermissionResult =
 export interface CcRunOpts {
   cwd: string
   model?: string
+  /** Standing instructions appended to Claude Code's own system prompt (the session's brief file). */
+  appendSystemPrompt?: string
   resume?: string
   /** With resume: continue in a new session id, leaving the original transcript as it was. */
   fork?: boolean

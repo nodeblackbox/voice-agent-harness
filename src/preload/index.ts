@@ -104,6 +104,7 @@ const api: VoiceAgentApi = {
     updateNote: (noteId, patch) => invoke(IPC.projectsNoteUpdate, noteId, patch),
     deleteNote: (noteId) => invoke(IPC.projectsNoteDelete, noteId),
     setDescription: (id, description) => invoke(IPC.projectsDescribe, id, description),
+    setPinned: (id, pinned) => invoke(IPC.projectsPin, id, pinned),
     linkSession: (id, sessionId) => invoke(IPC.projectsLinkSession, id, sessionId),
     unlinkSession: (id, sessionId) => invoke(IPC.projectsUnlinkSession, id, sessionId),
     openInCode: (id) => invoke(IPC.projectsOpenInCode, id)

@@ -66,3 +66,12 @@ describe('notes text', () => {
     expect(notesSummary([notes[0]!])).toBe('1 entry')
   })
 })
+
+describe('orderProjects', () => {
+  it('puts pinned projects first and keeps the given order otherwise', async () => {
+    const { orderProjects } = await import('./projects')
+    const list = [{ id: 'a' }, { id: 'b', pinned: true }, { id: 'c' }, { id: 'd', pinned: true }]
+    expect(orderProjects(list).map((p) => p.id)).toEqual(['b', 'd', 'a', 'c'])
+    expect(list.map((p) => p.id)).toEqual(['a', 'b', 'c', 'd'])
+  })
+})

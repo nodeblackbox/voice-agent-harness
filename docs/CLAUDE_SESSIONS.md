@@ -150,3 +150,13 @@ recovers the same way.
 - `lab/claude-sdk/` holds runnable experiments against the **real** SDK (`pnpm lab:interrupt`,
   `lab:ask-user`, `lab:permissions`, `lab:fence`, `lab:manager`, `lab:auth`, `lab:modes`); results live in
   `lab/claude-sdk/FINDINGS.md`. They only touch `<temp>/voice-agent-lab` (or `LAB_WORKSPACE`).
+
+## Standing helpers: own model, brief file, self-compacting
+
+A session can be a long-lived helper (for example a board manager) rather than a one-off job. `claude_start` takes three optional settings, and `manager.start` takes the same as `model`, `brief` / `briefFile` and `autoCompact`:
+
+- **Model.** `model` (say `haiku`) is saved on the session and used for every run of it. Without one the global Claude Code model setting applies, and without that the CLI's default.
+- **Brief file.** `brief` text is saved as `BRIEF.md` in the session's own folder and appended to Claude Code's system prompt on every run. The file is the source of truth: edit it and the next prompt uses the new text (an idle run is replaced by a resumed one that has it). The name must be a plain `.md` or `.txt` file in the folder. A project folder is never written to, so for those use `briefFile` to point at a file that is already there.
+- **Auto-compact.** With `autoCompact` the session sends itself `/compact` after a turn once its context passes 70% of the window, at most 150,000 tokens (140k on a 200k window, 150k even on a 1M one). It asks once, then again only after the context has dropped back under the limit, so a summary that stays large cannot loop. The summary is asked to keep the brief, open decisions and approved decisions.
+
+Projects can be pinned (the pin on a card, or `window.api.projects.setPinned`) to list first in the Projects panel.

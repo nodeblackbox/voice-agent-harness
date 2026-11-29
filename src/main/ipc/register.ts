@@ -213,6 +213,10 @@ export function registerIpc(d: IpcDeps): void {
     d.store.setProjectDescription(id, String(description ?? ''))
     return d.store.projects()
   })
+  h(IPC.projectsPin, (_e, id: string, pinned: boolean) => {
+    d.store.setProjectPinned(id, !!pinned)
+    return d.store.projects()
+  })
   h(IPC.projectsLinkSession, (_e, id: string, sessionId: string) => {
     d.store.linkSession(id, sessionId)
     return d.store.projects()

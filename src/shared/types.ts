@@ -452,6 +452,8 @@ export interface Project {
   /** One line for the project card and for Ava's project list (at most PROJECT_DESCRIPTION_MAX characters). */
   description?: string
   defaultStyleId?: string
+  /** Pinned projects stay at the top of the Projects panel. Set by setProjectPinned, never by saveProject. */
+  pinned?: boolean
   /** Claude Code sessions linked to this project by hand or by voice, besides those working inside its folder. Set by linkSession, never by saveProject. */
   sessionIds?: string[]
   createdAt: number

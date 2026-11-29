@@ -22,6 +22,7 @@ const api = {
     updateNote: vi.fn(),
     deleteNote: vi.fn(),
     setDescription: vi.fn(async () => projects),
+    setPinned: vi.fn(async () => projects),
     linkSession: vi.fn(async () => projects),
     unlinkSession: vi.fn(async () => projects),
     openInCode: vi.fn(async () => ({ ok: true })),
@@ -86,6 +87,20 @@ describe('Projects panel', () => {
     expect(cards[0]!.querySelector('[data-badge]')?.getAttribute('data-badge')).toBe('running')
     expect(cards[1]!.textContent).toContain('No description yet')
     expect(cards[1]!.querySelector('[data-badge]')?.getAttribute('data-badge')).toBe('none')
+  })
+
+  it('lists a pinned project first with a filled pin, and pins or unpins from the card', async () => {
+    projects = [project(), project({ id: 'p2', name: 'Site', description: '', path: undefined, pinned: true })]
+    useStore.setState({ projects })
+    await render()
+    const cards = [...host.querySelectorAll('aside button[aria-pressed]')]
+    expect(cards[0]!.textContent).toContain('Site')
+    expect(cards[1]!.textContent).toContain('Docs')
+    expect(host.querySelector('[data-pinned="true"]')?.textContent).toContain('Site')
+    await click(host.querySelector('button[aria-label="Unpin Site"]'))
+    expect(api.projects.setPinned).toHaveBeenCalledWith('p2', false)
+    await click(host.querySelector('button[aria-label="Pin Docs"]'))
+    expect(api.projects.setPinned).toHaveBeenCalledWith('p1', true)
   })
 
   it('shows a linked session that is not running as linked', async () => {

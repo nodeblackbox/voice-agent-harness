@@ -34,6 +34,13 @@ describe('claude voice tools', () => {
     expect(await call('claude_status', { session: 'landing' })).toMatchObject({ name: 'Landing page' })
   })
 
+  it('starts a standing helper on its own model with auto-compact, and says so in the reply', async () => {
+    const { call, runs } = setup()
+    const r = await call('claude_start', { name: 'Board', task: 'hello', model: 'haiku', auto_compact: true })
+    expect(r).toMatchObject({ status: 'started', session: { name: 'Board', model: 'haiku', auto_compact: true } })
+    expect(runs[0]!.model).toBe('haiku')
+  })
+
   it('starts several sessions in one call and says which ones did not start', async () => {
     const { call, m } = setup()
     const r = await call('claude_start', { name: 'Astro', task: 'video one', mode: 'bypass', more: [{ name: 'Nova', task: 'video two' }, { name: 'Flow', task: 'video three' }, { name: 'Extra', task: 'x' }, { name: 'Too many', task: 'y' }] })

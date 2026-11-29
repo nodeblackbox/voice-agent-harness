@@ -109,3 +109,30 @@ describe('upgrading an older database', () => {
     expect(store.notes('old')).toHaveLength(1)
   })
 })
+
+describe('pinned projects', () => {
+  it('lists pinned projects first, survives a re-save and a reopen, and refuses an unknown id', () => {
+    store.saveProject(project({ id: 'a', name: 'A', createdAt: 1 }))
+    store.saveProject(project({ id: 'b', name: 'B', createdAt: 2 }))
+    store.saveProject(project({ id: 'c', name: 'C', createdAt: 3 }))
+    expect(store.projects().map((p) => p.id)).toEqual(['a', 'b', 'c'])
+    expect(store.setProjectPinned('c', true)).toBe(true)
+    expect(store.setProjectPinned('nope', true)).toBe(false)
+    store.saveProject(project({ id: 'c', name: 'C renamed', createdAt: 3 }))
+    store.close()
+    store = new MemoryStore(file())
+    expect(store.projects().map((p) => [p.id, !!p.pinned])).toEqual([['c', true], ['a', false], ['b', false]])
+    store.setProjectPinned('c', false)
+    expect(store.projects().map((p) => p.id)).toEqual(['a', 'b', 'c'])
+  })
+
+  it('adds the column to a database made before pinning existed', () => {
+    store.close()
+    const db = new DatabaseSync(file())
+    db.exec('ALTER TABLE projects DROP COLUMN pinned')
+    db.close()
+    store = new MemoryStore(file())
+    store.saveProject(project())
+    expect(store.setProjectPinned('p1', true)).toBe(true)
+  })
+})

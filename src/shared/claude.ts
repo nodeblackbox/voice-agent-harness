@@ -106,6 +106,12 @@ export interface CcSession {
   external?: boolean
   /** The next run forks the conversation (attached sessions leave the original transcript untouched). */
   forkOnResume?: boolean
+  /** The Claude Code model this session runs on (an alias such as "haiku", or a model id). Empty: the global setting. */
+  model?: string
+  /** Name of its standing brief file inside its folder. Read on every run and appended to the system prompt. */
+  brief?: string
+  /** Compact its conversation by itself once the context passes AUTO_COMPACT_PERCENT / AUTO_COMPACT_MAX_TOKENS. */
+  autoCompact?: boolean
   /** What the last run billed, from the CLI's own report: the user's Claude login, or an API key. */
   billing?: CcBilling
   pending?: CcPending

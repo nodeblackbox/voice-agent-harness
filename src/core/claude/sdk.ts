@@ -27,6 +27,7 @@ export const realSdk: CcSdk = (o) => {
     options: {
       cwd: o.cwd,
       model: o.model,
+      ...(o.appendSystemPrompt ? { systemPrompt: { type: 'preset' as const, preset: 'claude_code' as const, append: o.appendSystemPrompt } } : {}),
       resume: o.resume,
       forkSession: o.fork || undefined,
       env: sessionEnv(),

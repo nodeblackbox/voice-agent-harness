@@ -69,6 +69,7 @@ export const IPC = {
   projectsNoteUpdate: 'projects:note-update',
   projectsNoteDelete: 'projects:note-delete',
   projectsDescribe: 'projects:describe',
+  projectsPin: 'projects:pin',
   projectsLinkSession: 'projects:link-session',
   projectsUnlinkSession: 'projects:unlink-session',
   projectsOpenInCode: 'projects:open-in-code',

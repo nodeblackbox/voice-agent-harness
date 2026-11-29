@@ -32,6 +32,11 @@ export function parseProjectFilePath(pathname: string): { id: string; rel: strin
   }
 }
 
+/** Pinned projects first; otherwise the order they came in (a stable sort, so creation order is kept). */
+export function orderProjects<T extends { pinned?: boolean }>(projects: readonly T[]): T[] {
+  return projects.map((p, i) => ({ p, i })).sort((a, b) => Number(!!b.p.pinned) - Number(!!a.p.pinned) || a.i - b.i).map((x) => x.p)
+}
+
 /** "3 notes, 2 of 4 todos done" for a project header. */
 export function notesSummary(notes: Array<Pick<ProjectNote, 'kind' | 'done'>>): string {
   const todos = notes.filter((n) => n.kind === 'todo')

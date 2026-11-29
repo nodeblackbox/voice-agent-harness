@@ -1,5 +1,5 @@
 /** One project in the left column: name, one-line description, and whether a Claude Code session is linked and running. */
-import { FolderKanban } from 'lucide-react'
+import { FolderKanban, Pin } from 'lucide-react'
 import type { CcSession } from '@shared/claude'
 import type { Project } from '@shared/types'
 import { projectBadge } from '@shared/projectSessions'
@@ -24,14 +24,15 @@ export function ClaudeBadge({ project, sessions }: { project: Project; sessions:
   )
 }
 
-export function ProjectCard({ project, sessions, selected, active, onClick }: { project: Project; sessions: CcSession[]; selected: boolean; active: boolean; onClick: () => void }) {
+export function ProjectCard({ project, sessions, selected, active, onClick, onPin }: { project: Project; sessions: CcSession[]; selected: boolean; active: boolean; onClick: () => void; onPin?: () => void }) {
   return (
+    <div className="relative" data-pinned={project.pinned ? 'true' : 'false'}>
     <button
       type="button"
       onClick={onClick}
       aria-pressed={selected}
       className="flex flex-col gap-1.5 rounded-xl p-3 text-left w-full"
-      style={{ cursor: 'pointer', background: selected ? alpha(T.cyan, 8) : T.surface, border: `1px solid ${selected ? alpha(T.cyan, 40) : T.border}`, boxShadow: selected ? `inset 2px 0 0 ${T.cyan}` : undefined }}
+      style={{ cursor: 'pointer', background: selected ? alpha(T.cyan, 8) : T.surface, border: `1px solid ${selected ? alpha(T.cyan, 40) : T.border}`, boxShadow: selected ? `inset 2px 0 0 ${T.cyan}` : undefined, paddingRight: onPin ? 36 : undefined }}
     >
       <span className="flex items-center gap-2 min-w-0">
         <FolderKanban size={14} style={{ color: selected ? T.cyan : T.text3, flexShrink: 0 }} />
@@ -43,5 +44,18 @@ export function ProjectCard({ project, sessions, selected, active, onClick }: { 
       </span>
       <ClaudeBadge project={project} sessions={sessions} />
     </button>
+    {onPin && (
+      <button
+        type="button"
+        onClick={onPin}
+        aria-label={project.pinned ? `Unpin ${project.name}` : `Pin ${project.name}`}
+        title={project.pinned ? 'Pinned to the top. Click to unpin' : 'Pin to the top'}
+        className="absolute flex items-center justify-center rounded-md"
+        style={{ top: 8, right: 8, width: 24, height: 24, cursor: 'pointer', background: project.pinned ? alpha(T.amber, 14) : 'transparent', border: '1px solid transparent', color: project.pinned ? T.amber : T.text3 }}
+      >
+        <Pin size={13} style={{ fill: project.pinned ? T.amber : 'none', transform: project.pinned ? undefined : 'rotate(45deg)' }} />
+      </button>
+    )}
+    </div>
   )
 }

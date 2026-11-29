@@ -111,6 +111,7 @@ export class MemoryStore {
     this.addColumn('projects', 'description', "TEXT NOT NULL DEFAULT ''")
     this.addColumn('project_notes', 'kind', "TEXT NOT NULL DEFAULT 'note'")
     this.addColumn('project_notes', 'done', 'INTEGER NOT NULL DEFAULT 0')
+    this.addColumn('projects', 'pinned', 'INTEGER NOT NULL DEFAULT 0')
     this.ensureScope(GLOBAL_SCOPE, 'Global')
   }
 
@@ -141,11 +142,12 @@ export class MemoryStore {
   }
 
   projects(): Project[] {
-    const rows = this.db.prepare('SELECT * FROM projects ORDER BY created_at').all() as Array<{
+    const rows = this.db.prepare('SELECT * FROM projects ORDER BY pinned DESC, created_at').all() as Array<{
       id: string
       name: string
       path: string | null
       description: string | null
+      pinned: number | null
       default_style_id: string | null
       created_at: number
     }>
@@ -156,6 +158,7 @@ export class MemoryStore {
       path: r.path ?? undefined,
       description: r.description || undefined,
       defaultStyleId: r.default_style_id ?? undefined,
+      ...(r.pinned ? { pinned: true } : {}),
       sessionIds: links.filter((l) => l.project_id === r.id).map((l) => l.session_id),
       createdAt: r.created_at
     }))
@@ -177,6 +180,11 @@ export class MemoryStore {
   /** Set the one-line description shown on the project's card. An empty string clears it. */
   setProjectDescription(id: string, description: string): boolean {
     return Number(this.db.prepare('UPDATE projects SET description = ? WHERE id = ?').run(clipDescription(description), id).changes) > 0
+  }
+
+  /** Pin or unpin a project: pinned ones list first in the Projects panel. False when there is no such project. */
+  setProjectPinned(id: string, pinned: boolean): boolean {
+    return Number(this.db.prepare('UPDATE projects SET pinned = ? WHERE id = ?').run(pinned ? 1 : 0, id).changes) > 0
   }
 
   linkSession(projectId: string, sessionId: string): void {

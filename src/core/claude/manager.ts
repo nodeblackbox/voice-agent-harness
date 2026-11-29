@@ -67,10 +67,30 @@ interface Rt {
   lastContext?: number
   /** The highest tenth of the window already reported by a 'context' event (reset when it shrinks). */
   ctxMark?: number
+  /** The brief text the live run started with: a changed file restarts the run (resumed) before the next prompt. */
+  briefSent?: string
+  /** A run replaced because its brief changed: its last messages no longer count. */
+  retired?: CcRun
+  /** False after an auto-compact until the context drops back under the limit (so a stubborn one cannot loop). */
+  compactArmed?: boolean
 }
 
 /** The window assumed until the CLI reports one. */
 export const DEFAULT_CONTEXT_WINDOW = 200_000
+
+/** A session with `autoCompact` compacts itself once its context passes the smaller of these two. */
+export const AUTO_COMPACT_PERCENT = 70
+export const AUTO_COMPACT_MAX_TOKENS = 150_000
+export const AUTO_COMPACT_FOCUS = 'Keep the standing brief, anything the user still has to decide, and every decision already approved.'
+/** Tokens at which an auto-compact starts, for a window of `max` tokens (140k on a 200k window, 150k on a 1M one). */
+export const autoCompactLimit = (max: number): number => Math.min(Math.floor((max * AUTO_COMPACT_PERCENT) / 100), AUTO_COMPACT_MAX_TOKENS)
+
+/** The brief file used when a session is given brief text without a name. */
+export const DEFAULT_BRIEF_FILE = 'BRIEF.md'
+const BRIEF_MAX_CHARS = 20_000
+/** A brief file is a plain file name inside the session's folder, never a path. */
+export const validBriefName = (n: string): boolean => !!n && n === path.basename(n) && !/[\\/:]/.test(n) && n !== '.' && n !== '..' && /\.(md|txt)$/i.test(n)
+
 const kTok = (n: number): string => (n >= 1000 ? `${Math.round(n / 1000)}k` : String(n))
 
 
@@ -79,6 +99,19 @@ export const MODE_LABEL: Record<CcMode, string> = { plan: 'Plan', ask: 'Ask', au
 const sdkMode = (m: CcMode) => (m === 'plan' ? 'plan' : 'default') as 'plan' | 'default'
 const slugify = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'session'
 const userMsg = (text: string, sessionId = '') => ({ type: 'user', message: { role: 'user', content: text }, parent_tool_use_id: null, session_id: sessionId })
+
+export interface StartOpts {
+  folder?: string
+  mode?: CcMode
+  /** Run on this Claude Code model (e.g. "haiku") instead of the global setting. */
+  model?: string
+  /** Standing brief text: saved as the brief file (not for a project folder, which is never written to). */
+  brief?: string
+  /** Brief file name inside the folder (default BRIEF.md when text is given). Read on every run. */
+  briefFile?: string
+  /** Compact by itself when the context gets large (see autoCompactLimit). */
+  autoCompact?: boolean
+}
 
 export class ClaudeSessionManager {
   private rts = new Map<string, Rt>()
@@ -151,9 +184,12 @@ export class ClaudeSessionManager {
     return open >= max ? `Already at the limit of ${max} open sessions. Stop one, or raise "Open sessions at once" in the Claude Code settings.` : null
   }
 
-  start(name: string, firstPrompt?: string, opts: { folder?: string; mode?: CcMode } = {}): CcResult<{ session: CcSession }> {
+  start(name: string, firstPrompt?: string, opts: StartOpts = {}): CcResult<{ session: CcSession }> {
     const full = this.atLimit()
     if (full) return { ok: false, error: full }
+    const briefText = opts.brief?.trim()
+    const briefFile = opts.briefFile?.trim() || (briefText ? DEFAULT_BRIEF_FILE : '')
+    if (briefFile && !validBriefName(briefFile)) return { ok: false, error: `The brief file must be a plain .md or .txt file name inside the session's folder, not "${briefFile}".` }
     const root = path.resolve(this.cfg.workspaceRoot)
     let workspace: string
     let external = false
@@ -181,10 +217,15 @@ export class ClaudeSessionManager {
     const t = this.now()
     const s: CcSession = {
       id: `cc${++this.seq}-${t.toString(36)}`, name: name.trim() || path.basename(workspace), workspace, status: 'idle', mode: opts.mode ?? this.defaultMode,
-      ...(external ? { external } : {}), queued: [], lastSummary: '', costUsd: 0, turns: 0, createdAt: t, updatedAt: t,
+      ...(external ? { external } : {}), ...(opts.model?.trim() ? { model: opts.model.trim() } : {}), ...(briefFile ? { brief: briefFile } : {}),
+      ...(opts.autoCompact ? { autoCompact: true } : {}), queued: [], lastSummary: '', costUsd: 0, turns: 0, createdAt: t, updatedAt: t,
     }
     if (!external) try { (this.d.mkdir ?? ((p) => fs.mkdirSync(p, { recursive: true })))(workspace) } catch (e) {
       return { ok: false, error: `Could not create the workspace: ${(e as Error).message}` }
+    }
+    // brief text is saved once as the file; the file is the source of truth after that (edit it, the next run uses it)
+    if (briefText && briefFile && !external) try { fs.writeFileSync(path.join(workspace, briefFile), briefText + '\n', 'utf8') } catch (e) {
+      return { ok: false, error: `Could not save the brief: ${(e as Error).message}` }
     }
     this.rts.set(s.id, { s, events: [], lastText: '' })
     this.changed(this.rts.get(s.id)!)
@@ -542,13 +583,38 @@ export class ClaudeSessionManager {
     resolve?.(result)
   }
 
+  /** The session's standing brief as a system-prompt append, read from its file now ('' when it has none or the file is missing). */
+  private readBrief(r: Rt): string {
+    const file = r.s.brief
+    if (!file || !validBriefName(file)) return ''
+    let text = ''
+    try { text = fs.readFileSync(path.join(r.s.workspace, file), 'utf8').trim() } catch { return '' }
+    if (!text) return ''
+    return `Standing brief for this session (from ${file} in your folder; the user may edit it, and each new run reads it again):\n\n${text.slice(0, BRIEF_MAX_CHARS)}`
+  }
+
+  /** An idle live run keeps the brief it started with; when the file changed, swap it for a resumed run that has the new text. */
+  private refreshBrief(r: Rt): void {
+    if (!r.run || !r.s.brief || r.s.status === 'running') return
+    if (this.readBrief(r) === (r.briefSent ?? '')) return
+    const old = r.run
+    r.retired = old
+    r.run = undefined
+    r.input = undefined
+    this.log(r, 'status', 'Its brief changed: reloading it.')
+    try { old.close() } catch { /* already gone */ }
+  }
+
   private ensureRun(r: Rt): void {
     if (r.run) return
     const input = new Pushable<unknown>()
     r.input = input
+    const brief = this.readBrief(r)
+    r.briefSent = brief
     const run = this.d.sdk({
       cwd: r.s.workspace,
-      model: this.cfg.model || undefined,
+      model: r.s.model || this.cfg.model || undefined,
+      ...(brief ? { appendSystemPrompt: brief } : {}),
       resume: r.s.sdkSessionId,
       fork: r.s.forkOnResume && !!r.s.sdkSessionId,
       permissionMode: sdkMode(this.modeOf(r)),
@@ -567,6 +633,7 @@ export class ClaudeSessionManager {
   }
 
   private dispatch(r: Rt, text: string): void {
+    this.refreshBrief(r)
     this.ensureRun(r)
     r.compacting = /^\/compact(\s|$)/.test(text.trim())
     this.log(r, 'user', text)
@@ -579,6 +646,7 @@ export class ClaudeSessionManager {
   private async pump(r: Rt, run: CcRun): Promise<void> {
     try {
       for await (const m of run.messages) {
+        if (r.retired === run) continue // replaced because its brief changed
         if (r.refused === run) continue // stopped for billing a key: nothing more from this run counts
         this.handle(r, m, run)
       }
@@ -693,6 +761,21 @@ export class ClaudeSessionManager {
     }
     if (tokens === undefined) return
     this.setContext(r, tokens, max)
+    this.maybeAutoCompact(r)
+  }
+
+  /** A session with autoCompact asks for its own /compact once the context is past the limit (queued behind any work in flight). */
+  private maybeAutoCompact(r: Rt): void {
+    const c = r.s.context
+    if (!r.s.autoCompact || !c) return
+    const limit = autoCompactLimit(c.max)
+    if (c.tokens < limit) { r.compactArmed = true; return }
+    if (r.compactArmed === false || r.compacting) return
+    if (r.s.status !== 'idle' && r.s.status !== 'running') return
+    if (r.s.queued.some((q) => /^\/compact(\s|$)/.test(q.trim()))) return
+    r.compactArmed = false
+    this.log(r, 'status', `Compacting by itself: ${kTok(c.tokens)} of ${kTok(c.max)} tokens used (limit ${kTok(limit)}).`)
+    this.compact(r.s.id, AUTO_COMPACT_FOCUS)
   }
 
   private setContext(r: Rt, tokens: number, max: number): void {

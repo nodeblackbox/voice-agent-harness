@@ -26,6 +26,9 @@ function brief(s: CcSession, m: ClaudeSessionManager) {
     name: s.name,
     status: s.status,
     mode: s.mode,
+    ...(s.model ? { model: s.model } : {}),
+    ...(s.brief ? { brief_file: s.brief } : {}),
+    ...(s.autoCompact ? { auto_compact: true } : {}),
     workspace: s.workspace,
     waiting_for_user: waiting(s.pending),
     queued_prompts: s.queued.length,
@@ -72,20 +75,25 @@ export function claudeTools(m: ClaudeSessionManager): ToolSet {
 
     claude_start: tool({
       description:
-        'Start a NEW Claude Code session and optionally give it a first task; to start several at once ("spin up three sessions"), put one entry per session in "more" in the same call instead of calling this again. By default each gets a fresh sandbox folder of its own. Use "folder" when the user says where it should work: the name of an existing workspace folder (see claude_list) to continue in it, or the FULL path of one of their project folders. A project path means it works in their real files (fenced to that folder), so say that and get a clear yes first. Pick short, spoken-friendly names (e.g. "landing page"). Set mode only when the user asks for one (e.g. "plan it first" = plan); otherwise leave it empty for the default.',
+        'Start a NEW Claude Code session and optionally give it a first task; to start several at once ("spin up three sessions"), put one entry per session in "more" in the same call instead of calling this again. By default each gets a fresh sandbox folder of its own. Use "folder" when the user says where it should work: the name of an existing workspace folder (see claude_list) to continue in it, or the FULL path of one of their project folders. A project path means it works in their real files (fenced to that folder), so say that and get a clear yes first. Pick short, spoken-friendly names (e.g. "landing page"). Set mode only when the user asks for one (e.g. "plan it first" = plan); otherwise leave it empty for the default. Set model only when the user names one (e.g. "haiku" for a cheap standing helper). Set brief for a session that should keep standing instructions: the text is saved as BRIEF.md in its folder (not in a project folder) and read again on every run. Set auto_compact for a long-lived session so it compacts its own conversation before the context gets large.',
       inputSchema: z.object({
         name: z.string().min(1).describe('Short session name'),
         task: z.string().default('').describe('The first instruction for Claude Code. Full, self-contained, written as a clear brief.'),
         folder: z.string().default('').describe('Optional: an existing workspace folder name, or a full project path. Empty = a new sandbox folder.'),
         mode: z.union([modeEnum, z.literal('')]).default('').describe('Optional: plan | ask | auto | bypass, for every session started in this call. Empty = the default mode.'),
+        model: z.string().default('').describe('Optional: the Claude Code model for every session started in this call, e.g. "haiku", "sonnet". Empty = the global setting.'),
+        brief: z.string().default('').describe('Optional: standing instructions for every session started in this call, saved as BRIEF.md in its folder and appended to its system prompt on every run.'),
+        auto_compact: z.boolean().default(false).describe('Optional: compact the conversation by itself when the context passes about 70% of the window (at most 150k tokens).'),
         more: z
           .array(z.object({ name: z.string().min(1), task: z.string().default(''), folder: z.string().default('') }))
           .default([])
           .describe('Further sessions to start in the same go, each with its own name, task and optional folder.')
       }),
-      execute: async ({ name, task, folder, mode, more }) => {
+      execute: async ({ name, task, folder, mode, model, brief: standing, auto_compact, more }) => {
         const results = [{ name, task, folder }, ...(more ?? [])].map((s) => {
-          const r = m.start(s.name, s.task || undefined, { folder: s.folder || undefined, mode: mode || undefined })
+          const r = m.start(s.name, s.task || undefined, {
+            folder: s.folder || undefined, mode: mode || undefined, model: model || undefined, brief: standing || undefined, autoCompact: auto_compact || undefined
+          })
           return r.ok ? { status: 'started', session: brief(r.session, m) } : { status: 'failed', name: s.name, error: r.error }
         })
         return results.length === 1 ? results[0] : { started: results.filter((r) => r.status === 'started').length, results }
