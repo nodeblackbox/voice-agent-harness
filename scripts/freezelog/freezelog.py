@@ -439,8 +439,22 @@ class Guard:
     def __init__(self, ear_mb: int, card_pct: float, ear_s: int, main_pct: float, main_s: int) -> None:
         self.ear_mb, self.card_pct, self.ear_s, self.main_pct, self.main_s = ear_mb, card_pct, ear_s, main_pct, main_s
         self.ear_over = 0
+        self.stack_s = 15  # pinned this many of the last 60 s: capture native stacks (before ending it at main_s)
+        self.stacked: set[int] = set()
+        self.out_dir = ""
         # the last 60 s of "main over the limit" per app, so a short dip does not restart the count
         self.main_over: dict[int, list[bool]] = {}
+
+    @staticmethod
+    def _stacks(pid: int, path: str) -> None:
+        try:
+            sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+            import stacks
+
+            stacks.capture(pid, path, samples=3, gap_s=1.0, timeout_s=240)
+            print(f"freezelog guard: native stacks written to {path}", flush=True)
+        except Exception as exc:  # noqa: BLE001
+            print(f"freezelog guard: stack capture failed: {exc}", flush=True)
 
     @staticmethod
     def _kill_tree(pid: int) -> None:
@@ -467,6 +481,12 @@ class Guard:
             hist = self.main_over.setdefault(r["pid"], [])
             hist.append(r.get("cpu", 0) > self.main_pct)
             del hist[:-60]
+            if sum(hist) >= self.stack_s and r["pid"] not in self.stacked and self.out_dir:
+                # native stacks of the spinning main thread, in the background (cdb, see stacks.py)
+                self.stacked.add(r["pid"])
+                path = os.path.join(self.out_dir, f"stacks-main-{r['pid']}-{time.strftime('%H%M%S')}.txt")
+                threading.Thread(target=self._stacks, args=(r["pid"], path), daemon=True).start()
+                acts.append(f"capturing native stacks of the app's main process (pid {r['pid']}) to {path}")
             if sum(hist) >= self.main_s:
                 self._kill_tree(r["pid"])
                 acts.append(f"ended the app (electron main pid {r['pid']}): {sum(hist)} of the last {len(hist)} s at over {self.main_pct:.0f}% of a core")
@@ -520,13 +540,15 @@ def main() -> None:
     probe = Probe()
     procs = Procs()
     guard = Guard(a.guard_ear_mb, a.guard_card_pct, a.guard_ear_s, a.guard_main_pct, a.guard_main_s) if a.guard else None
+    if guard:
+        guard.out_dir = out
     psutil.cpu_percent(percpu=True)
     psutil.cpu_times_percent()
     procs.sample(1.0)
 
     meta = {"start": iso(), "pid": os.getpid(), "interval": a.interval, "cpus": psutil.cpu_count(), "cores": psutil.cpu_count(logical=False),
             "python": sys.version.split()[0], "nvml": nv.info(), "pdh": sorted(pdh.counters) if pdh else [], "out": out,
-            "guard": vars(guard) if guard else None}
+            "guard": {k: getattr(guard, k) for k in ("ear_mb", "card_pct", "ear_s", "main_pct", "main_s", "stack_s")} if guard else None}
     with open(os.path.join(out, "meta.json"), "w", encoding="utf-8") as f:
         json.dump(meta, f, indent=1)
     print(f"freezelog: writing {os.path.join(out, 'samples.jsonl')} every {a.interval:g}s. Ctrl+C (or create {stop_file}) to stop.", flush=True)

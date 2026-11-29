@@ -22,6 +22,10 @@ scripts\freezelog\start.ps1 -Guard        # ends the ears above 8 GB VRAM or a f
 python scripts\freezelog\live.py          # one line per reply: prompt size and each process's memory, with the change since the last reply
 ```
 
+When the app's main process stays pinned for 15 of 60 s, the guard also captures its native call stacks
+with `cdb` (Debugging Tools for Windows; `stacks.py`, no admin needed) to `stacks-main-<pid>-<time>.txt` in the
+run folder: the frames below the JavaScript that the CPU profile cannot see.
+
 ## What one line holds
 
 `t`, `dtMs`/`lateMs` (the sampler woke late = the machine stalled), `probe.frameGapMs` (longest gap between
