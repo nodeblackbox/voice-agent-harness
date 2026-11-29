@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ConsoleEntry } from './console'
-import { summarizeTraceRows, summarizeUsage, usageByDay } from './usage'
+import { promptBreakdown, summarizeTraceRows, summarizeUsage, usageByDay } from './usage'
 
 let id = 0
 const ev = (name: string, data: Record<string, unknown>): ConsoleEntry => ({ id: ++id, t: id, kind: 'trace', level: 'info', name, msg: '', data })
@@ -73,5 +73,58 @@ describe('per-reply series and history', () => {
       ['2026-11-28', 2, 3, 54_000, 1, 'claude-haiku-5-5'],
       ['2026-11-29', 1, 1, 30_000, 0, 'claude-sonnet-5-5']
     ])
+  })
+})
+
+describe('promptBreakdown', () => {
+  it('splits one prompt into labelled sections, tool families and history, largest first', () => {
+    const parts = promptBreakdown({
+      stableChars: 12_000,
+      liveChars: 2_400,
+      sections: [
+        { part: 'persona and style', live: false, chars: 8_000 },
+        { part: 'Claude Code rules', live: false, chars: 4_000 },
+        { part: 'memory', live: true, chars: 2_000 },
+        { part: 'clock, place and models', live: true, chars: 400 }
+      ],
+      historyChars: 6_000,
+      historyToolChars: 2_000,
+      tools: 4,
+      toolTokens: 1_410,
+      toolGroups: { claude: { tools: 3, chars: 3_000 }, other: { tools: 1, chars: 1_000 } }
+    })
+    expect(parts.map((p) => [p.label, p.kind, p.tokens])).toEqual([
+      ['persona and style', 'rules', 2_000],
+      ['claude tools', 'tools', 1_058],
+      ['Claude Code rules', 'rules', 1_000],
+      ['conversation', 'history', 1_000],
+      ['memory', 'live', 500],
+      ['tool calls and results', 'history', 500],
+      ['other tools', 'tools', 353],
+      ['clock, place and models', 'live', 100]
+    ])
+  })
+
+  it('falls back to the coarse split for traces written before sections existed', () => {
+    const parts = promptBreakdown({ stableChars: 4_000, liveChars: 400, historyChars: 800, tools: 2 })
+    expect(parts.map((p) => [p.label, p.tokens])).toEqual([
+      ['rules', 1_000],
+      ['tool definitions', 870],
+      ['conversation', 200],
+      ["this turn's details and memory", 100]
+    ])
+  })
+
+  it('attaches the breakdown to the reply of the same turn', () => {
+    const at = (name: string, turn: string, data: Record<string, unknown>): ConsoleEntry => ({ ...ev(name, data), turn })
+    const s = summarizeUsage([
+      at('turn.context', 'a', { stableChars: 4_000, tools: 0 }),
+      at('turn.end', 'a', { metrics: { model: 'x', inputTokens: 1_000, outputTokens: 10, steps: 2 } }),
+      at('turn.end', 'b', { metrics: { model: 'x', inputTokens: 1_000, outputTokens: 10 } })
+    ])
+    expect(s.replies[0]!.parts).toEqual([{ label: 'rules', kind: 'rules', tokens: 1_000 }])
+    expect(s.replies[0]!.calls).toBe(2)
+    expect(s.replies[1]!.parts).toBeUndefined()
+    expect(s.replies[1]!.calls).toBe(1)
   })
 })

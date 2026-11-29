@@ -54,6 +54,52 @@ export interface ReplyUsage {
   costUsd?: number
   /** Cut off (barge-in or stop) before it finished. */
   cancelled: boolean
+  /** Model calls this reply made: a reply that used a tool sends the prompt once per call. */
+  calls: number
+  /** What one copy of the prompt was made of, largest first (estimates), when the trace carried `turn.context`. */
+  parts?: PromptPart[]
+}
+
+/** One piece of a reply's prompt. Tool families are separate parts with `kind: 'tools'`. */
+export interface PromptPart {
+  label: string
+  kind: 'tools' | 'rules' | 'live' | 'history'
+  tokens: number
+  /** Tool definitions in this part, for tool families. */
+  tools?: number
+}
+
+const tok = (chars: number): number => Math.ceil(chars / 4)
+
+/**
+ * A `turn.context` event's fields as prompt parts. Text is about 4 characters a token; tool definitions use the
+ * measured total (`toolTokens`) shared between families by the size of their descriptions and schemas.
+ */
+export function promptBreakdown(d: Record<string, unknown>): PromptPart[] {
+  const out: PromptPart[] = []
+  const sections = Array.isArray(d.sections) ? (d.sections as Array<{ part?: unknown; live?: unknown; chars?: unknown }>) : []
+  if (sections.length) {
+    for (const x of sections) out.push({ label: String(x.part ?? 'prompt'), kind: x.live ? 'live' : 'rules', tokens: tok(n(x.chars)) })
+  } else {
+    if (n(d.stableChars)) out.push({ label: 'rules', kind: 'rules', tokens: tok(n(d.stableChars)) })
+    if (n(d.liveChars)) out.push({ label: "this turn's details and memory", kind: 'live', tokens: tok(n(d.liveChars)) })
+  }
+  const toolCount = n(d.tools)
+  const toolTotal = n(d.toolTokens) || (toolCount ? 330 + toolCount * 270 : 0)
+  const groups = d.toolGroups && typeof d.toolGroups === 'object' ? Object.entries(d.toolGroups as Record<string, { tools?: unknown; chars?: unknown }>) : []
+  const groupChars = groups.reduce((a, [, g]) => a + n(g.chars), 0)
+  const groupTools = groups.reduce((a, [, g]) => a + n(g.tools), 0)
+  if (groups.length && toolTotal) {
+    for (const [name, g] of groups) {
+      const share = groupChars ? n(g.chars) / groupChars : n(g.tools) / Math.max(1, groupTools)
+      out.push({ label: name === 'other' ? 'other tools' : `${name} tools`, kind: 'tools', tokens: Math.round(toolTotal * share), tools: n(g.tools) })
+    }
+  } else if (toolTotal) out.push({ label: 'tool definitions', kind: 'tools', tokens: toolTotal, tools: toolCount })
+  const history = n(d.historyChars)
+  const toolTraffic = Math.min(history, n(d.historyToolChars))
+  if (history - toolTraffic > 0) out.push({ label: 'conversation', kind: 'history', tokens: tok(history - toolTraffic) })
+  if (toolTraffic > 0) out.push({ label: 'tool calls and results', kind: 'history', tokens: tok(toolTraffic) })
+  return out.filter((p) => p.tokens > 0).sort((a, b) => b.tokens - a.tokens)
 }
 
 /** One session trace file, added up: what the past conversations cost, for comparing days. */
@@ -91,9 +137,14 @@ export function summarizeUsage(entries: ConsoleEntry[]): UsageSummary {
   const out: UsageSummary = { turns: 0, inputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, outputTokens: 0, costUsd: 0, unpricedTurns: 0, biggestTurnTokens: 0, byModel: [], byTool: [], replies: [] }
   const models = new Map<string, ModelSpend>()
   const tools = new Map<string, ToolSpend>()
+  const context = new Map<string, Record<string, unknown>>()
   for (const e of entries) {
     if (e.kind !== 'trace') continue
     const d = e.data ?? {}
+    if (e.name === 'turn.context') {
+      if (e.turn) context.set(e.turn, d)
+      continue
+    }
     if (e.name === 'turn.tool_end') {
       const name = String(d.name ?? 'tool')
       const t = tools.get(name) ?? { name, calls: 0, resultTokens: 0 }
@@ -117,7 +168,19 @@ export function summarizeUsage(entries: ConsoleEntry[]): UsageSummary {
     out.biggestTurnTokens = Math.max(out.biggestTurnTokens, input)
     if (priced) out.costUsd += n(m.costUsd)
     else out.unpricedTurns += 1
-    out.replies.push({ t: e.t, model, inputTokens: input, cacheReadTokens: n(m.cacheReadTokens), cacheWriteTokens: n(m.cacheWriteTokens), outputTokens: output, ...(priced ? { costUsd: n(m.costUsd) } : {}), cancelled: e.name === 'turn.cancel' })
+    const ctx = e.turn ? context.get(e.turn) : undefined
+    out.replies.push({
+      t: e.t,
+      model,
+      inputTokens: input,
+      cacheReadTokens: n(m.cacheReadTokens),
+      cacheWriteTokens: n(m.cacheWriteTokens),
+      outputTokens: output,
+      ...(priced ? { costUsd: n(m.costUsd) } : {}),
+      cancelled: e.name === 'turn.cancel',
+      calls: Math.max(1, n(m.steps)),
+      ...(ctx ? { parts: promptBreakdown(ctx) } : {})
+    })
     const s = models.get(model) ?? { model, turns: 0, inputTokens: 0, cacheReadTokens: 0, outputTokens: 0 }
     s.turns += 1
     s.inputTokens += input
@@ -137,9 +200,9 @@ export function summarizeUsage(entries: ConsoleEntry[]): UsageSummary {
  */
 export function summarizeTraceRows(sid: string, rows: Array<Record<string, unknown>>): SessionUsage | undefined {
   const entries: ConsoleEntry[] = rows.map((r, i) => {
-    const { t, ev, sid: _sid, turn: _turn, ...data } = r
+    const { t, ev, sid: _sid, turn, ...data } = r
     const ms = typeof t === 'number' ? t : Date.parse(String(t))
-    return { id: i, t: Number.isFinite(ms) ? ms : 0, kind: 'trace', level: 'info', name: String(ev ?? ''), msg: '', data }
+    return { id: i, t: Number.isFinite(ms) ? ms : 0, kind: 'trace', level: 'info', name: String(ev ?? ''), msg: '', data, ...(typeof turn === 'string' ? { turn } : {}) }
   })
   const u = summarizeUsage(entries)
   if (!u.turns) return undefined

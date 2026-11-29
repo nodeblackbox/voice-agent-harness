@@ -163,11 +163,26 @@ function pcRules(toolNames: string[]): string {
   )
 }
 
+/** One labelled block of the system prompt and its size, so a reply's prompt can be broken down by part. */
+export interface SystemSection {
+  part: string
+  /** In the per-turn part after the cache breakpoint, not the cached rules. */
+  live: boolean
+  chars: number
+}
+
+export interface SystemParts {
+  stable: string
+  live: string
+  /** The blocks `stable` and `live` are made of, in order (sizes exclude the blank lines between them). */
+  sections: SystemSection[]
+}
+
 /**
  * The system prompt in two parts: `stable` (persona, style, rules, skills) changes only with settings, so providers
  * can cache it together with the tool list; `live` (clock, place, memory, session list) changes every turn and goes last.
  */
-export function composeSystemParts(style: PromptStyle, ctx: PromptContext): { stable: string; live: string } {
+export function composeSystemParts(style: PromptStyle, ctx: PromptContext): SystemParts {
   const fill = (s: string): string =>
     s
       .replaceAll('{agent_name}', ctx.agentName)
@@ -184,23 +199,30 @@ export function composeSystemParts(style: PromptStyle, ctx: PromptContext): { st
       .replaceAll('{skills}', ctx.skillsBlock)
       .replaceAll('{claude}', ctx.claudeBlock ?? '')
 
-  const parts = [fill(PERSONA), `Style: ${style.label}\n${fill(style.body)}`, fill(style.format === 'plain' ? PLAIN_RULES : MARKDOWN_RULES)]
-  if (ctx.expressiveBlock) parts.push(ctx.expressiveBlock)
-  if (ctx.toolNames.length) parts.push(fill(TOOL_RULES))
-  if (ctx.skillsBlock.trim()) parts.push(fill(SKILLS))
-  if (ctx.claudeBlock !== undefined) parts.push(fill(CLAUDE_RULES))
-  if (ctx.toolNames.includes('diagram_create')) parts.push(fill(DIAGRAM_RULES))
-  if (ctx.toolNames.includes('playbook_write')) parts.push(fill(PLAYBOOK_RULES))
-  if (ctx.toolNames.includes('linear_find_issues')) parts.push(fill(LINEAR_RULES))
-  if (ctx.toolNames.includes('pc_find')) parts.push(fill(pcRules(ctx.toolNames)))
+  const parts: string[] = []
+  const live: string[] = []
+  const sections: SystemSection[] = []
+  const add = (to: string[], part: string, text: string): void => {
+    to.push(text)
+    sections.push({ part, live: to === live, chars: text.length })
+  }
+  add(parts, 'persona and style', [fill(PERSONA), `Style: ${style.label}\n${fill(style.body)}`, fill(style.format === 'plain' ? PLAIN_RULES : MARKDOWN_RULES)].join('\n\n'))
+  if (ctx.expressiveBlock) add(parts, 'voice delivery cues', ctx.expressiveBlock)
+  if (ctx.toolNames.length) add(parts, 'tool rules', fill(TOOL_RULES))
+  if (ctx.skillsBlock.trim()) add(parts, 'skills', fill(SKILLS))
+  if (ctx.claudeBlock !== undefined) add(parts, 'Claude Code rules', fill(CLAUDE_RULES))
+  if (ctx.toolNames.includes('diagram_create')) add(parts, 'diagram rules', fill(DIAGRAM_RULES))
+  if (ctx.toolNames.includes('playbook_write')) add(parts, 'playbook rules', fill(PLAYBOOK_RULES))
+  if (ctx.toolNames.includes('linear_find_issues')) add(parts, 'Linear rules', fill(LINEAR_RULES))
+  if (ctx.toolNames.includes('pc_find')) add(parts, 'PC rules', fill(pcRules(ctx.toolNames)))
   // memory is picked per turn (what's relevant to what was just said), so it lives with the clock, not the cache
-  const live = [fill(CONTEXT) + (ctx.aboutUser?.trim() ? `\n${fill(ABOUT_USER)}` : '') + (ctx.voiceLine ? `\n${VOICE_LINE.replace('{voice}', ctx.voiceLine)}` : '') + (ctx.models ? `\n${activeModelsLine(ctx.models)}` : '')]
-  if (ctx.memoryBlock.trim()) live.push(fill(MEMORY))
-  if (ctx.claudeBlock !== undefined) live.push(fill(CLAUDE_NOW))
-  if (ctx.diagramsBlock?.trim()) live.push(DIAGRAMS_NOW.replace('{diagrams}', ctx.diagramsBlock))
+  add(live, 'clock, place and models', fill(CONTEXT) + (ctx.aboutUser?.trim() ? `\n${fill(ABOUT_USER)}` : '') + (ctx.voiceLine ? `\n${VOICE_LINE.replace('{voice}', ctx.voiceLine)}` : '') + (ctx.models ? `\n${activeModelsLine(ctx.models)}` : ''))
+  if (ctx.memoryBlock.trim()) add(live, 'memory', fill(MEMORY))
+  if (ctx.claudeBlock !== undefined) add(live, 'Claude Code sessions', fill(CLAUDE_NOW))
+  if (ctx.diagramsBlock?.trim()) add(live, 'diagrams', DIAGRAMS_NOW.replace('{diagrams}', ctx.diagramsBlock))
   // last, closest to the message: it is about this reply only
-  if (ctx.playbookBlock?.trim()) live.push(PLAYBOOKS_NOW.replace('{playbooks}', ctx.playbookBlock))
-  return { stable: parts.join('\n\n'), live: live.join('\n\n') }
+  if (ctx.playbookBlock?.trim()) add(live, 'playbooks', PLAYBOOKS_NOW.replace('{playbooks}', ctx.playbookBlock))
+  return { stable: parts.join('\n\n'), live: live.join('\n\n'), sections }
 }
 
 export function composeSystemPrompt(style: PromptStyle, ctx: PromptContext): string {

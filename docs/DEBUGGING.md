@@ -104,11 +104,12 @@ a `?` or extra words (`turn.start` shows what the model got), or the phrase is n
 ## Tokens and cost
 
 Every reply records what it spent, and the console adds it up (the strip above the rows; click it for the
-split by model, by tool and by Claude Code session).
+split by model, by tool and by Claude Code session, a bar per reply with what its prompt was made of, and cost per day from the kept session logs).
 
 - `turn.context` (start of a reply): the size of the prompt about to be sent, split into `stableChars`
   (rules and tool guidance, cached), `liveChars` (clock, memory, what Claude Code is doing),
   `historyChars` (the conversation), the number of `tools` and `toolTokens` (their definitions: about 270 tokens each plus 330 once, measured; often the biggest part of the prompt). Four characters is about a token. The console strip shows the total across replies, which grows by about one prompt per reply; the per-reply figure next to it is the one to watch.
+  It also carries the finer split the console's "What was sent" breakdown uses (hover a reply's bar): `sections` (each labelled block of the system prompt: persona and style, tool rules, Linear rules, memory, Claude Code sessions, ...), `toolGroups` (tool definitions by family, `linear`, `pc`, `MCP <server>`, with their description and schema size; the measured tool total is shared between them by that size) and `historyToolChars` (the part of the resent conversation that is tool calls and results).
 - `turn.usage` (one per model call; Verbose in the console): `inputTokens` (whole prompt),
   `cacheReadTokens`, `cacheWriteTokens`, `outputTokens`, `reasoningTokens`, `costUsd`. A reply that calls
   a tool makes two model calls, so its input is roughly double.

@@ -88,6 +88,18 @@ describe('composeSystemPrompt', () => {
 ${composeSystemParts(style('balanced'), ctx).live}`)
   })
 
+  it('labels the blocks it is made of, and their sizes add up to the prompt', () => {
+    const p = composeSystemParts(style('balanced'), { ...ctx, claudeBlock: '- vidgen [idle]' })
+    const sum = (live: boolean): number => {
+      const s = p.sections.filter((x) => x.live === live)
+      return s.reduce((a, x) => a + x.chars, 0) + Math.max(0, s.length - 1) * 2 // the blank lines between blocks
+    }
+    expect(sum(false)).toBe(p.stable.length)
+    expect(sum(true)).toBe(p.live.length)
+    expect(p.sections.map((x) => x.part)).toEqual(expect.arrayContaining(['persona and style', 'Claude Code rules', 'memory', 'Claude Code sessions']))
+    expect(p.sections.find((x) => x.part === 'memory')!.live).toBe(true)
+  })
+
   it('includes enabled skills', () => {
     const p = composeSystemPrompt(style('balanced'), { ...ctx, skillsBlock: skillsBlock(BUILTIN_SKILLS) })
     expect(p).toContain('Skills (how to handle specific situations')

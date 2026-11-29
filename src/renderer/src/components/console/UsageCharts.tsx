@@ -5,7 +5,7 @@
  */
 import { useEffect, useState, type ReactNode } from 'react'
 import { fmtTokens, fmtUsd } from '@shared/pricing'
-import { usageByDay, type DayUsage, type ReplyUsage } from '@shared/usage'
+import { usageByDay, type DayUsage, type PromptPart, type ReplyUsage } from '@shared/usage'
 import { T, alpha } from '../../theme'
 
 const H = 64
@@ -118,6 +118,64 @@ export function RepliesChart({ replies }: { replies: ReplyUsage[] }) {
         {r.cacheWriteTokens ? <>, <Num>{fmtTokens(r.cacheWriteTokens)}</Num> written to cache</> : null}) · <Num>{fmtTokens(r.outputTokens)}</Num> out · <Num>{r.costUsd === undefined ? 'no price' : fmtUsd(r.costUsd)}</Num>
         {r.cancelled ? ' · cut off' : ''}
       </Readout>
+      {shown.some((x) => x.parts?.length) && <PromptParts reply={r} />}
+    </div>
+  )
+}
+
+const KIND: Record<PromptPart['kind'], { color: string; label: string }> = {
+  tools: { color: T.violet, label: 'tool definitions' },
+  rules: { color: T.cyan, label: 'rules' },
+  live: { color: T.amber, label: 'this turn' },
+  history: { color: T.green, label: 'history' }
+}
+const MAX_CHIPS = 10
+const pct = (part: number, total: number): string => {
+  const p = (part / total) * 100
+  return p > 0 && p < 1 ? '<1%' : `${Math.round(p)}%`
+}
+
+/** What one copy of a reply's prompt was made of: a 100% bar by part, then the parts largest first. */
+function PromptParts({ reply }: { reply: ReplyUsage }) {
+  const parts = reply.parts ?? []
+  // fixed height whichever bar is hovered, so the tables below don't jump
+  const box = { marginTop: 8, minHeight: 74 } as const
+  if (!parts.length) return <div style={{ ...box, color: T.text3, fontSize: 11.5 }}>No breakdown for this reply (it was traced before the app measured prompt parts).</div>
+  const total = parts.reduce((a, p) => a + p.tokens, 0)
+  const byKind = (Object.keys(KIND) as Array<PromptPart['kind']>).map((k) => ({ k, tokens: parts.filter((p) => p.kind === k).reduce((a, p) => a + p.tokens, 0) })).filter((x) => x.tokens > 0)
+  const shown = parts.slice(0, MAX_CHIPS)
+  const rest = parts.slice(MAX_CHIPS).reduce((a, p) => a + p.tokens, 0)
+  const seen = new Map<string, number>()
+  return (
+    <div style={box}>
+      <div className="flex items-center gap-3 flex-wrap">
+        <Title>What was sent</Title>
+        <span style={{ color: T.text3, fontSize: 11 }}>
+          one copy of the prompt, about <span style={{ fontFamily: T.mono, color: T.text2 }}>{fmtTokens(total)}</span>
+          {reply.calls > 1 ? ` · sent ${reply.calls} times, because it used a tool` : ''}
+        </span>
+      </div>
+      <div className="flex" style={{ height: 8, borderRadius: 3, overflow: 'hidden', marginTop: 6, background: alpha(T.text3, 15) }}>
+        {parts.map((p, k) => {
+          const nth = seen.get(p.kind) ?? 0
+          seen.set(p.kind, nth + 1)
+          return <div key={k} title={`${p.label}: ~${fmtTokens(p.tokens)}`} style={{ width: `${(p.tokens / total) * 100}%`, background: alpha(KIND[p.kind].color, nth % 2 ? 55 : 100), flexShrink: 0 }} />
+        })}
+      </div>
+      <div className="flex flex-wrap gap-x-3 gap-y-0.5" style={{ marginTop: 5, fontSize: 11 }}>
+        {byKind.map(({ k, tokens }) => (
+          <Key key={k} color={KIND[k].color} label={<>{KIND[k].label} <span style={{ fontFamily: T.mono, color: T.text2 }}>{pct(tokens, total)}</span></>} />
+        ))}
+      </div>
+      <div className="flex flex-wrap gap-x-3 gap-y-0.5" style={{ marginTop: 3, fontSize: 11.5, color: T.text2 }}>
+        {shown.map((p, k) => (
+          <span key={k} className="whitespace-nowrap">
+            {p.label}
+            {p.tools ? <span style={{ color: T.text3 }}> ({p.tools})</span> : null} <Num>{fmtTokens(p.tokens)}</Num>
+          </span>
+        ))}
+        {rest > 0 && <span style={{ color: T.text3 }}>+{parts.length - MAX_CHIPS} smaller, <span style={{ fontFamily: T.mono }}>{fmtTokens(rest)}</span></span>}
+      </div>
     </div>
   )
 }

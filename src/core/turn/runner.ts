@@ -4,6 +4,8 @@ import { MissingKeyError, type ModelFactory } from '../providers/factory'
 import { estimateTokens, isRateLimit, isTooLarge, retryAfterMs, toolTokens } from '../providers/capacity'
 import { costUsd } from '@shared/pricing'
 import { SentenceChunker } from '../speech/chunker'
+import type { SystemSection } from '../prompts/compose'
+import { historyToolChars, toolGroupSizes } from './promptSize'
 import { SpeakableFilter } from '../prompts/speakable'
 import type { Speaker } from '../speech/speaker'
 import { STEP_LIMIT_PHRASE, continuationFiller, fillerFor } from '../speech/fillers'
@@ -14,7 +16,7 @@ export interface RunnerDeps {
   /** Tried in order after the primary; duplicates and the primary itself are ignored. */
   fallbacks: ModelInfo[]
   /** A plain string, or stable + live parts so the stable part (and the tools before it) can be cached. */
-  system: string | { stable: string; live: string }
+  system: string | { stable: string; live: string; sections?: SystemSection[] }
   messages: ModelMessage[]
   tools: ToolSet
   maxSteps: number
@@ -156,7 +158,11 @@ export class TurnRunner {
         historyChars: JSON.stringify(this.deps.messages).length,
         messages: this.deps.messages.length,
         tools: Object.keys(this.deps.tools).length,
-        toolTokens: toolTokens(Object.keys(this.deps.tools).length)
+        toolTokens: toolTokens(Object.keys(this.deps.tools).length),
+        // the finer split: labelled blocks of the system prompt, tool definitions by family, tool traffic in the history
+        ...(typeof sys === 'string' || !sys.sections ? {} : { sections: sys.sections.map((x) => ({ part: x.part, live: x.live, chars: x.chars })) }),
+        toolGroups: toolGroupSizes(this.deps.tools),
+        historyToolChars: historyToolChars(this.deps.messages)
       })
     }
     const misses: Miss[] = []
