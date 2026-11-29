@@ -88,6 +88,47 @@ describe('Agent: waiting for a transcript', () => {
   })
 })
 
+describe('Agent: the user carries on right after a pause (seen 2026-11-28)', () => {
+  it('does not start a reply while they are already talking again: the text waits and merges with what follows', () => {
+    const { agent, traces } = make()
+    agent.onSpeechStart()
+    agent.onSpeechEnd({ reason: 'done', silenceMs: 256, turnP: 0.82 })
+    // they resume ~300 ms later, before the transcript of the first part is in
+    agent.onSpeechStart()
+    agent.onFinal('We need to make sure these answers are done properly.', 100)
+    expect(traces.find((t) => t.ev === 'turn.continuation')).toMatchObject({ reason: 'still-talking' })
+    expect(agent.sm.state).toBe('user_speaking')
+    agent.onSpeechEnd({ reason: 'done', silenceMs: 480, turnP: 0.95 })
+    agent.onFinal('Like a proper system prompt for the short style.', 100)
+    const merged = traces.find((t) => t.ev === 'turn.merged')
+    expect(merged).toMatchObject({ parts: 2 })
+    expect(String(merged!.text)).toContain('done properly')
+    expect(String(merged!.text)).toContain('short style')
+  })
+
+  it('treats speech the ears opened as ordinary while a reply is under way as a barge-in', () => {
+    const { agent, traces } = make()
+    agent.onSpeechStart()
+    agent.onSpeechEnd({ reason: 'done', silenceMs: 480, turnP: 0.97 })
+    agent.onFinal('What time is it in Tokyo right now?', 100)
+    expect(agent.sm.state).toBe('thinking')
+    agent.onSpeechStart()
+    expect(traces.some((t) => t.ev === 'turn.late_bargein')).toBe(true)
+    expect(traces.find((t) => t.ev === 'turn.cancel')).toMatchObject({ reason: 'barge-in' })
+    expect(agent.sm.state).toBe('user_speaking')
+  })
+
+  it('a lost end of speech does not wedge later replies forever', () => {
+    const { agent, traces } = make()
+    agent.onSpeechStart()
+    vi.advanceTimersByTime(10 * 60_000)
+    agent.onFinal('Are you there?', 100)
+    expect(traces.some((t) => t.ev === 'turn.continuation')).toBe(false)
+    // the reply began (turn.start itself is traced after the turn's first await)
+    expect(agent.sm.state).toBe('thinking')
+  })
+})
+
 describe('Agent: picking Kokoro', () => {
   const withKokoro = (ready: boolean) => {
     const start = vi.fn(async () => true)

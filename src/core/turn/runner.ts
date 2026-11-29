@@ -64,6 +64,8 @@ const isAuthError = (e: unknown): boolean => {
 export const isWorkspaceNotFound = (e: unknown): boolean => status(e) === 404 && /workspace .* not found/i.test(String((e as Error)?.message ?? e))
 /** OpenAI reasoning models (GPT-5 family, o-series) reject or ignore temperature. */
 const openaiReasoning = (info: ModelInfo): boolean => info.provider === 'openai' && (!!info.reasoning || /^(gpt-5|o\d)/.test(info.model))
+/** Models that don't take a temperature: the OpenAI reasoning ones, and Claude 5 Sonnet, Opus and Fable (the AI SDK warns on every turn and drops it). */
+export const noTemperature = (info: ModelInfo): boolean => openaiReasoning(info) || (info.provider === 'anthropic' && /^claude-(sonnet|opus|fable)-5/.test(info.model))
 
 /** The model finished without a word (and without calling a tool): treated like a failure so the next model answers. */
 export class EmptyReplyError extends Error {
@@ -334,7 +336,7 @@ export class TurnRunner {
         stopWhen: stepCountIs(this.deps.maxSteps),
         abortSignal: signal,
         maxRetries: 0,
-        temperature: openaiReasoning(info) ? undefined : this.deps.brain.temperature,
+        temperature: noTemperature(info) ? undefined : this.deps.brain.temperature,
         maxOutputTokens: this.deps.brain.maxTokens,
         providerOptions: this.providerOptions(info)
       })

@@ -56,8 +56,8 @@ import { mergeTexts, parseFillerWords, unfinishedReason } from './turn/continuat
 import { Coalescer } from './turn/coalesce'
 import { PocketTtsEngine, POCKET_DEFAULT_VOICE, type PocketBackend } from './speech/pocket'
 import { PlaybookEngine, listensTo, planJev, type JevFacts, type TurnFacts } from './playbooks/engine'
-import { JevError, type JevClient } from './jev/client'
-import { describeAnswers, readAnswers, turnQuestions, turnState } from './jev/turn'
+import { JevError, type JevClient, type JevResult, type QuestionMap } from './jev/client'
+import { describeAnswers, readAnswers, sameMessage, turnQuestions, turnState } from './jev/turn'
 import { playbookTools, type PlaybookAdmin } from './tools/playbooks'
 import { draftPlaybook, type DraftResult } from './playbooks/author'
 import type { PlaybookTestRow, RunbookRun } from '@shared/types'
@@ -194,6 +194,10 @@ const clip = (s: string, max: number): string => (s.length > max ? `${s.slice(0,
 
 /** A cut with an empty transcript resumes the reply at most this often per message (guards a self-cut loop). */
 const MAX_EMPTY_RESUMES = 2
+/** Longer than the ears' longest utterance (2 min): past this an unanswered speech start is a lost end, not talking. */
+const STILL_TALKING_MAX_MS = 130_000
+/** A Jev answer asked at speech end is reused only by the turn that follows it promptly. */
+const JEV_EARLY_MAX_AGE_MS = 15_000
 /** A transcript normally lands well under 2 s after speech ends; past this the ears are stuck. */
 export const FINAL_OVERDUE_MS = 25_000
 /** How long turns stay on the fallback voice after Edge failed before Edge is tried again. */
@@ -243,6 +247,12 @@ export class Agent {
   private mergePending: { userMsgId: string; text: string; parts: number; since: number } | null = null
   /** Segments of a long utterance that is still open. */
   private segmentBuffer: { userMsgId: string; texts: string[] } | null = null
+  /** When the ears last said the user started talking, while no end has followed; null when they are quiet. */
+  private talkingSince: number | null = null
+  /** The latest partial transcript of the utterance under way. */
+  private lastPartial = ''
+  /** Jev asked when the user stopped talking, on the partial transcript, so the reply need not wait for it after the final one. */
+  private jevEarly: { text: string; key: string; at: number; ask: Promise<JevResult> } | null = null
   /** speech_end events still waiting for their final transcript, and the timer guarding them. */
   private awaitingFinals = 0
   private finalTimer: ReturnType<typeof setTimeout> | null = null
@@ -350,16 +360,34 @@ export class Agent {
   // ---- mic / ears -------------------------------------------------------------------------
   setMic(on: boolean): void {
     this.micOn = on
+    if (!on) this.talkingSince = null
     this.sm.setMic(on)
   }
 
   onSpeechStart(): void {
+    this.talkingSince = Date.now()
+    this.lastPartial = ''
+    this.jevEarly = null
     if (this.sm.state === 'interrupted') {
       this.sm.resumeUser()
       return
     }
-    this.tryContinuation()
+    const continued = this.tryContinuation()
+    // A reply is under way, yet the ears opened this as ordinary speech, not a barge-in: they had not been told the
+    // agent was busy yet (the user carried on a few hundred ms after a pause). Seen 2026-11-28: the reply then talked
+    // over the user for 4 s, until their sentence ended. It is a barge-in all the same.
+    if (!continued && this.turn && this.sm.busy) {
+      this.tr('turn.late_bargein', { turn: this.turn.id, state: this.sm.state })
+      this.onBargeIn('cut')
+      this.sm.resumeUser()
+      return
+    }
     this.sm.speechStart()
+  }
+
+  /** The user is in the middle of saying something (bounded, so a lost end-of-speech can't wedge every later turn). */
+  private stillTalking(): boolean {
+    return this.talkingSince !== null && Date.now() - this.talkingSince < STILL_TALKING_MAX_MS
   }
 
   /** The user resumed inside the continuation window: drop the fragment's reply, keep its text for merging. */
@@ -390,6 +418,7 @@ export class Agent {
       this.upsert(user)
     }
     this.segmentBuffer.texts[index] = clean
+    this.lastPartial = ''
     const msg = this.messages.find((x) => x.id === this.segmentBuffer!.userMsgId)
     if (msg) {
       const base = this.mergePending ? this.mergePending.text : ''
@@ -400,11 +429,14 @@ export class Agent {
   }
 
   onPartial(text: string): void {
+    this.lastPartial = text
     this.deps.emit({ type: 'partial', text })
   }
 
   onSpeechEnd(info?: SpeechEndInfo): void {
+    this.talkingSince = null
     this.lastSpeechEnd = info ? { ...info, at: Date.now() } : { reason: 'done', silenceMs: 0, turnP: null, at: Date.now() }
+    this.askJevEarly()
     this.sm.speechEnd()
     this.deps.emit({ type: 'partial', text: '' })
     this.awaitingFinals++
@@ -737,10 +769,11 @@ export class Agent {
     this.probeEngine(settings)
     if (speakThisTurn && engine === this.edge) {
       const t0 = Date.now()
-      void this.edge.warm(settings.voice.voice, settings.speech.ttsRaceFirst).then((ok) => {
-        if (ok) this.tr('tts.warm', { turnId, ms: Date.now() - t0 })
-        // Edge can't even open a socket: get the contingency voice loading before the sentences fail
-        else void this.deps.kokoro?.start()
+      void this.edge.warm(settings.voice.voice, settings.speech.ttsRaceFirst).then((r) => {
+        if (r === 'ok') this.tr('tts.warm', { turnId, ms: Date.now() - t0 })
+        // Edge can't even open a socket: get the contingency voice loading before the sentences fail. A busy pool
+        // (the last reply's sentences still finishing) is not that, and Kokoro holds GPU memory the ears need.
+        else if (r === 'failed') void this.deps.kokoro?.start()
       })
     } else if (speakThisTurn && engine === this.kokoro) void this.deps.kokoro?.start()
     else if (speakThisTurn && engine === this.pocket) void this.deps.pocket?.start()
@@ -763,6 +796,15 @@ export class Agent {
     this.sm.think()
     this.deps.ears.agentThinking(true)
     this.deps.ears.agentSpeaking(true)
+
+    // The user started again before this reply began (within a few hundred ms of the pause, before the ears knew the
+    // agent was busy): don't answer over them. Fold this text into what they are saying now, as a continuation would.
+    if (via === 'voice' && this.stillTalking()) {
+      this.mergeable = { turnId, userMsgId: user.id, text, expiresAt: Date.now() + 60_000, parts: voiceMeta.parts ?? 1, reason: 'still-talking' }
+      this.tryContinuation()
+      this.sm.speechStart()
+      return
+    }
 
     // an unfinished-looking transcript: answer, but let a quick resume merge into this turn instead
     this.mergeable = null
@@ -809,7 +851,12 @@ export class Agent {
     // seen live: told a job had started, the reply tried to rewrite the runbook itself. Editing playbooks on such a
     // turn only happens when the user actually talked about playbooks.
     if (jobs.length && !/\b(play|run)\s?books?\b/i.test(text)) for (const n of ['playbook_write', 'playbook_switch', 'playbook_delete', 'playbook_undo']) if (n in tools) withheld.add(n)
-    for (const name of withheld) delete tools[name]
+    // the definitions stay (removing them changes the prompt prefix and throws the prompt cache away: seen 2026-11-28,
+    // each such turn wrote 14k tokens of cache, about four times the price, and waited ~1 s longer); only running them is refused
+    for (const name of withheld) {
+      const t = tools[name]
+      if (t) tools[name] = { ...t, execute: async () => ({ status: 'withheld', note: 'A background job is already doing this for this message. Do not do it again; say in a few words that it is in hand.' }) }
+    }
     if (withheld.size) this.playbookEvents.push(['runbook.withheld', { tools: [...withheld], jobs }])
     if (runReply) {
       const note = `- This message may be the answer to a question from the background job "${runReply.title}"${runReply.question ? `, which asked: "${runReply.question}"` : ''}. The job has their answer and carries on by itself, and follows up itself if the answer is unclear. If it is an answer, acknowledge it in a few words ("got it") without asking that question again and without doing the job's work; if it is about something else, answer it normally.`
@@ -1553,21 +1600,59 @@ export class Agent {
    * Ask Jev what the playbooks need to know about this message, when any enabled playbook needs it and there is a
    * key. One request; the answers, a timeout or an error are traced under the turn. Resolves to null without answers.
    */
+  /** What Jev would be asked about `text`, or null when no enabled playbook needs it (or there is no key). */
+  private jevPlan(text: string, via: string, s: Settings): { jev: JevClient; plan: ReturnType<typeof planJev>; questions: QuestionMap; key: string } | null {
+    const jev = this.deps.jev
+    if (!jev || !s.playbooks.useJev || s.playbooks.maxInjected <= 0 || !jev.configured()) return null
+    const list = this.deps.playbooks?.() ?? []
+    const plan = planJev(list, this.turnFacts(text, via, s), { ...s.playbooks })
+    if (!plan.root && !plan.asks.length) return null
+    const questions = turnQuestions(plan)
+    return { jev, plan, questions, key: Object.keys(questions).sort().join('|') }
+  }
+
+  /**
+   * The user just stopped talking: ask Jev now, on the partial transcript, while the final one is still being decoded.
+   * The turn reuses the answer when the final text says the same thing, so the reply doesn't wait ~250 ms for Jev.
+   */
+  private askJevEarly(): void {
+    this.jevEarly = null
+    try {
+      const s = this.deps.settings()
+      const segs = this.segmentBuffer?.texts ?? []
+      let text = segs.reduce((acc, t) => mergeTexts(acc, t ?? ''), '')
+      text = mergeTexts(text, this.lastPartial)
+      if (this.mergePending) text = mergeTexts(this.mergePending.text, text)
+      text = text.trim()
+      if (!text) return
+      const asked = this.jevPlan(text, 'voice', s)
+      if (!asked) return
+      const skip = new Set([this.segmentBuffer?.userMsgId, this.mergePending?.userMsgId])
+      const earlier = this.messages.filter((m) => !skip.has(m.id))
+      const ask = asked.jev.ask(turnState(text, earlier), asked.questions, { timeoutMs: s.playbooks.jevTimeoutMs })
+      ask.catch(() => undefined) // read by the turn, or dropped; never an unhandled rejection
+      this.jevEarly = { text, key: asked.key, at: Date.now(), ask }
+    } catch (e) {
+      this.deps.log(`jev (early) failed: ${(e as Error).message}`)
+    }
+  }
+
   private startJev(text: string, via: string, s: Settings): Promise<JevFacts | null> | null {
     try {
-      const jev = this.deps.jev
-      if (!jev || !s.playbooks.useJev || s.playbooks.maxInjected <= 0 || !jev.configured()) return null
-      const list = this.deps.playbooks?.() ?? []
-      const plan = planJev(list, this.turnFacts(text, via, s), { ...s.playbooks })
-      if (!plan.root && !plan.asks.length) return null
-      const questions = turnQuestions(plan)
+      const asked = this.jevPlan(text, via, s)
+      const early = this.jevEarly
+      this.jevEarly = null
+      if (!asked) return null
+      const { jev, plan, questions } = asked
       // this turn's buffer: a late answer for a turn that was cancelled must not land under the next one
       const buf = this.playbookEvents
       const earlier = this.messages.slice(0, -1)
       const timeoutMs = s.playbooks.jevTimeoutMs
-      return jev.ask(turnState(text, earlier), questions, { timeoutMs }).then(
+      const reuse = via === 'voice' && early !== null && early.key === asked.key && Date.now() - early.at < JEV_EARLY_MAX_AGE_MS && sameMessage(early.text, text)
+      const ask = reuse ? early.ask : jev.ask(turnState(text, earlier), questions, { timeoutMs })
+      return ask.then(
         (r) => {
-          buf.push(['jev.request', { questions: Object.keys(questions), ms: r.ms, inputTokens: r.inputTokens, costUsd: r.usd, model: r.model }])
+          buf.push(['jev.request', { questions: Object.keys(questions), ms: r.ms, inputTokens: r.inputTokens, costUsd: r.usd, model: r.model, ...(reuse ? { early: true } : {}) }])
           for (const a of describeAnswers(r.answers)) buf.push(['jev.answer', a])
           return readAnswers(r.answers, plan, s.playbooks.intentMin)
         },

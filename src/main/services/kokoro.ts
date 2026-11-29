@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process'
+import { killTree } from './killTree'
 import { join } from 'node:path'
 import type { KokoroBackend } from '@core/speech/tts'
 import { log, logAt } from './log'
@@ -142,7 +143,7 @@ export class KokoroService implements KokoroBackend {
     const was = this.port !== null
     // closing stdin is the child's cue to exit; kill covers a wedged process
     this.proc?.stdin?.end()
-    this.proc?.kill()
+    if (this.proc) killTree(this.proc)
     this.proc = null
     this.port = null
     if (was) this.changed()

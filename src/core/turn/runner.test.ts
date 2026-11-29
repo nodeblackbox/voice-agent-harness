@@ -5,7 +5,7 @@ import type { LanguageModelV4StreamPart } from '@ai-sdk/provider'
 import { z } from 'zod'
 import type { AudioChunk, ModelInfo } from '@shared/types'
 import { DEFAULT_TUNING } from '@shared/tuning'
-import { TurnRunner, type RunnerDeps } from './runner'
+import { TurnRunner, noTemperature, type RunnerDeps } from './runner'
 import { Speaker } from '../speech/speaker'
 import { CONTINUATION, STEP_LIMIT_PHRASE } from '../speech/fillers'
 import type { ModelFactory } from '../providers/factory'
@@ -465,5 +465,16 @@ describe('TurnRunner', () => {
     const haiku = mockModel([textStream(['Quick.'])])
     await harness({ 'anthropic:claude-haiku-4-5': haiku }).run()
     expect(haiku.doStreamCalls[0]!.providerOptions?.anthropic).toBeUndefined()
+  })
+})
+
+describe('noTemperature', () => {
+  const m = (provider: string, model: string) => ({ provider, model }) as unknown as ModelInfo
+  it('leaves temperature out for the models that reject or ignore it', () => {
+    expect(noTemperature(m('anthropic', 'claude-sonnet-5-5'))).toBe(true)
+    expect(noTemperature(m('anthropic', 'claude-opus-5-5'))).toBe(true)
+    expect(noTemperature(m('openai', 'gpt-5.2'))).toBe(true)
+    expect(noTemperature(m('anthropic', 'claude-haiku-4-5'))).toBe(false)
+    expect(noTemperature(m('groq', 'llama-3.3-70b'))).toBe(false)
   })
 })

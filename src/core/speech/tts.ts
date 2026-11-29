@@ -159,6 +159,8 @@ class Worker {
 
 // A small pool of Edge websocket clients so several sentences can synthesize concurrently
 // while the model is still streaming, without opening a socket per sentence.
+export type WarmResult = 'ok' | 'busy' | 'failed'
+
 export class EdgeTtsEngine implements TtsEngine {
   readonly name = 'edge'
   private idle: Worker[] = []
@@ -206,22 +208,24 @@ export class EdgeTtsEngine implements TtsEngine {
   /**
    * Pre-open one socket for `voice` so the first sentence of the coming reply skips the handshake.
    * Runs while the model is still thinking; never throws and never waits for a busy pool.
+   * 'busy' means every socket is in use (the last reply's sentences are still finishing), which says nothing about
+   * Edge being down; only 'failed' does. Seen 2026-11-28: treating busy as down loaded Kokoro onto the GPU for nothing.
    */
-  async warm(voice: string, sockets = 1): Promise<boolean> {
+  async warm(voice: string, sockets = 1): Promise<WarmResult> {
     const all = await Promise.all(Array.from({ length: Math.max(1, Math.min(sockets, this.max)) }, () => this.warmOne(voice)))
-    return all[0]!
+    return all.includes('ok') ? 'ok' : all.includes('failed') ? 'failed' : 'busy'
   }
 
-  private async warmOne(voice: string): Promise<boolean> {
-    if (this.idle.length === 0 && this.count >= this.max) return false
+  private async warmOne(voice: string): Promise<WarmResult> {
+    if (this.idle.length === 0 && this.count >= this.max) return 'busy'
     const w = await this.acquire()
     let healthy = true
     try {
       await w.warm(voice)
-      return true
+      return 'ok'
     } catch {
       healthy = false
-      return false
+      return 'failed'
     } finally {
       this.release(w, healthy)
     }

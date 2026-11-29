@@ -107,12 +107,22 @@ describe('EdgeTtsEngine.warm', () => {
   it('opens a socket for the voice, reuses the worker, and never throws', async () => {
     setMetadata.mockClear()
     const engine = new EdgeTtsEngine(1, 1000)
-    await expect(engine.warm('en-US-AvaNeural')).resolves.toBe(true)
-    await expect(engine.warm('en-US-AvaNeural')).resolves.toBe(true)
+    await expect(engine.warm('en-US-AvaNeural')).resolves.toBe('ok')
+    await expect(engine.warm('en-US-AvaNeural')).resolves.toBe('ok')
     expect(setMetadata).toHaveBeenCalledTimes(2)
     expect(setMetadata).toHaveBeenLastCalledWith('en-US-AvaNeural', 'mp3')
     setMetadata.mockRejectedValueOnce(new Error('offline'))
-    await expect(engine.warm('en-US-AvaNeural')).resolves.toBe(false)
+    await expect(engine.warm('en-US-AvaNeural')).resolves.toBe('failed')
+  })
+
+  it('says busy, not failed, when every socket is in use (a busy pool is no sign Edge is down)', async () => {
+    const engine = new EdgeTtsEngine(1, 1000)
+    let finish!: () => void
+    setMetadata.mockImplementationOnce(() => new Promise<void>((r) => (finish = r)))
+    const first = engine.warm('en-US-AvaNeural')
+    await expect(engine.warm('en-US-AvaNeural')).resolves.toBe('busy')
+    finish()
+    await expect(first).resolves.toBe('ok')
   })
 })
 

@@ -218,6 +218,8 @@ export function describe(e: ConsoleEntry): ConsoleRow {
       return row('That sounded unfinished: waiting to see if you carry on', join(str(d.reason), ms(d.windowMs)), 'dim')
     case 'turn.continuation':
       return row('You carried on: joining it to what you said before', ms(d.gapMs), 'plain')
+    case 'turn.late_bargein':
+      return row('You started talking as the reply began: stopped it', str(d.state), 'plain')
     case 'turn.merged':
       return row(`Joined ${str(d.parts)} parts: ${quote(d.text, 300)}`, '', 'plain')
     case 'turn.resume':
@@ -300,6 +302,8 @@ export function describe(e: ConsoleEntry): ConsoleRow {
       return row('Replayed speech captured while the ears loaded', join(`${str(d.frames)} frames`, ms(d.ms)), 'plain')
     case 'sidecar.exit':
       return row('Ears process exited', `code ${str(d.code)}`, d.code === 0 ? 'dim' : 'bad')
+    case 'sidecar.suspect_hang':
+      return row('The ears ran out of GPU memory: checking they still answer', str(d.reason), 'warn')
     case 'sidecar.restart':
       return row('Restarting the ears', join(str(d.reason), ms(d.delayMs)), 'warn')
     case 'app.crash':
@@ -323,7 +327,7 @@ export function describe(e: ConsoleEntry): ConsoleRow {
     case 'playbooks.loaded':
       return row(`Loaded ${str(d.count)} playbook${d.count === 1 ? '' : 's'} (${str(d.enabled)} on)`, num(d.invalid) ? `${str(d.invalid)} file${d.invalid === 1 ? '' : 's'} could not be read` : '', num(d.invalid) ? 'warn' : 'dim')
     case 'jev.request':
-      return row(`Asked Jev ${Array.isArray(d.questions) ? (d.questions as unknown[]).length : ''} question${Array.isArray(d.questions) && (d.questions as unknown[]).length === 1 ? '' : 's'}`.replace('  ', ' '), join(ms(d.ms), num(d.inputTokens) !== undefined ? `${fmtTokens(num(d.inputTokens)!)} tokens` : '', num(d.costUsd) !== undefined ? fmtUsd(num(d.costUsd)!) : ''), 'dim')
+      return row(`${d.early ? 'Asked Jev (as you finished)' : 'Asked Jev'} ${Array.isArray(d.questions) ? (d.questions as unknown[]).length : ''} question${Array.isArray(d.questions) && (d.questions as unknown[]).length === 1 ? '' : 's'}`.replace('  ', ' '), join(ms(d.ms), num(d.inputTokens) !== undefined ? `${fmtTokens(num(d.inputTokens)!)} tokens` : '', num(d.costUsd) !== undefined ? fmtUsd(num(d.costUsd)!) : ''), 'dim')
     case 'jev.answer':
       return row(d.name === 'intent' ? `Jev read it as: ${str(d.answer)}` : `Jev on ${str(d.name).replace(/^pb_/, '')}: ${str(d.answer)}`, num(d.p) !== undefined ? `${Math.round(num(d.p)! * 100)}% sure` : '', 'accent')
     case 'jev.warm':

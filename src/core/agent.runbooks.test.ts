@@ -8,11 +8,13 @@ vi.mock('electron', () => ({ safeStorage: { isEncryptionAvailable: () => false }
 // capture each turn's system prompt without calling a model
 const prompts: Array<{ stable: string; live: string }> = []
 const toolNames: string[][] = []
+const toolSets: Array<Record<string, { execute?: (...a: unknown[]) => Promise<unknown> }>> = []
 vi.mock('./turn/runner', () => ({
   TurnRunner: class {
     constructor(deps: { system: { stable: string; live: string }; tools: Record<string, unknown> }) {
       prompts.push(deps.system)
       toolNames.push(Object.keys(deps.tools))
+      toolSets.push(deps.tools as never)
     }
     run(): Promise<never> {
       return new Promise(() => undefined)
@@ -44,6 +46,7 @@ const agents: Agent[] = []
 beforeEach(() => {
   prompts.length = 0
   toolNames.length = 0
+  toolSets.length = 0
   generated.length = 0
   dir = mkdtempSync(join(tmpdir(), 'va-runbooks-agent-'))
   store = new MemoryStore(join(dir, 'm.sqlite'))
@@ -98,11 +101,15 @@ describe('Agent: runbooks', () => {
     void agent.send('yes, add them')
     await vi.waitFor(() => expect(prompts.length).toBe(2))
     expect(prompts[1]!.live).toContain('may be the answer to a question from the background job "Brain dump to tasks"')
-    // neither reply could save the tasks itself: the job does that
-    expect(toolNames[0]).not.toContain('remember')
-    expect(toolNames[1]).not.toContain('remember')
-    expect(toolNames[1]).not.toContain('update_memory')
+    // neither reply could save the tasks itself: the job does that. The tools stay listed (the same list every turn keeps
+    // the prompt cache), but running them is refused
+    expect(toolNames[1]).toEqual(toolNames[0])
+    expect(toolNames[1]).toContain('remember')
     expect(toolNames[1]).toContain('recall')
+    for (const set of [toolSets[0]!, toolSets[1]!]) {
+      await expect(set.remember!.execute!({ key: 'k', value: 'v' }, {})).resolves.toMatchObject({ status: 'withheld' })
+    }
+    await expect(toolSets[1]!.update_memory!.execute!({}, {})).resolves.toMatchObject({ status: 'withheld' })
     await vi.waitFor(() => expect(agent.runbooks.list()[0]?.status).toBe('done'))
     const todos = store.list('global').filter((e) => e.kind === 'todo').map((e) => e.value)
     expect(todos.sort()).toEqual(['Add a spend tab', 'Push the branch'])

@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process'
+import { killTree } from './killTree'
 import { existsSync, mkdirSync, openSync } from 'node:fs'
 import { join } from 'node:path'
 import type { ServiceStatus } from '@shared/types'
@@ -103,7 +104,7 @@ export class SearxngService {
   }
 
   stop(): void {
-    this.proc?.kill()
+    if (this.proc) killTree(this.proc)
     this.proc = null
   }
 }

@@ -6,6 +6,7 @@ import type { ServiceStatus, SttSettings } from '@shared/types'
 import { DEFAULT_TUNING } from '@shared/tuning'
 import type { Trace } from '@core/trace'
 import { StderrFolder, log, logAt, logError, sidecarLevel } from './log'
+import { killTree } from './killTree'
 
 export interface TurnCheck {
   silenceMs: number
@@ -51,6 +52,8 @@ const BACKOFF_MS = [1000, 3000, 10000]
 const WS_RECONNECT_MS = [500, 1000, 2000, 4000]
 const HEARTBEAT_MS = 10_000
 const MISSED_PONGS_BEFORE_RESTART = 2
+/** After the ears print a CUDA out-of-memory error, how long a ping may go unanswered before they are restarted. */
+const OOM_PONG_MS = 4000
 /** A reconnected socket must stay up this long before the drop counter is forgiven. */
 const WS_STABLE_MS = 30_000
 /** Frames kept while the ears are loading so the first utterance after a cold start is not lost. */
@@ -77,6 +80,7 @@ export class SidecarService {
   private pendingDropped = 0
   private frames = 0
   private asrRestarts = 0
+  private oomCheck: NodeJS.Timeout | null = null
   status: ServiceStatus = { name: 'sidecar', state: 'off' }
 
   constructor(private readonly opts: SidecarOptions) {}
@@ -118,13 +122,18 @@ export class SidecarService {
     this.proc = proc
     this.modelsReady = false
     this.wsRetries = 0
+    // a new process announces a new port; never dial the last one's (seen 2026-11-28: a restart kept dialling the
+    // dead ear's port for a minute and never connected to the new one)
+    this.port = null
     let stdoutBuf = ''
     proc.stdout?.on('data', (d: Buffer) => {
       stdoutBuf += d.toString()
       const m = /EAR_PORT (\d+)/.exec(stdoutBuf)
-      if (m && !this.ws) {
+      if (m && this.proc === proc) {
         stdoutBuf = ''
         this.port = Number(m[1])
+        // the port this process just announced wins over any socket still trying an older one
+        if (this.ws) this.closeSocket()
         this.connect(this.port)
       }
     })
@@ -132,6 +141,7 @@ export class SidecarService {
     const emitEntry = (entry: string): void => {
       const { level, msg } = sidecarLevel(entry)
       logAt(level, 'ear', msg)
+      if (this.proc === proc && /cudaErrorMemoryAllocation|CUDA (error|failure).*out of memory/i.test(msg)) this.suspectHang('gpu_oom')
     }
     proc.stderr?.on('end', () => {
       for (const entry of folder.flush()) emitEntry(entry)
@@ -235,8 +245,13 @@ export class SidecarService {
     ws.on('error', (e) => logAt('warn', 'sidecar', `ws error: ${e.message}`))
     ws.on('close', (code) => {
       const alive = this.proc !== null
+      // a socket replaced or closed on purpose (restart, idle, stop, a newer port): nothing more to do for it
+      if (this.ws !== ws) {
+        this.trace('ws_close', { code, processAlive: alive, stale: true })
+        return
+      }
       this.trace('ws_close', { code, processAlive: alive })
-      if (this.ws === ws) this.ws = null
+      this.ws = null
       this.stopHeartbeat()
       if (this.stableTimer) clearTimeout(this.stableTimer)
       this.stableTimer = null
@@ -275,6 +290,29 @@ export class SidecarService {
   private stopHeartbeat(): void {
     if (this.heartbeat) clearInterval(this.heartbeat)
     this.heartbeat = null
+    if (this.oomCheck) clearTimeout(this.oomCheck)
+    this.oomCheck = null
+  }
+
+  /**
+   * The ears printed a GPU out-of-memory error. Seen 2026-11-28: the process froze right after, and the heartbeat
+   * took 28 s to notice. Ping now; no answer within a few seconds restarts them.
+   */
+  private suspectHang(reason: string): void {
+    if (this.oomCheck || this.ws?.readyState !== WebSocket.OPEN) return
+    this.trace('suspect_hang', { reason })
+    const before = this.awaitingPongs
+    this.awaitingPongs++
+    this.send({ type: 'ping' })
+    this.oomCheck = setTimeout(() => {
+      this.oomCheck = null
+      if (this.awaitingPongs > before) {
+        logAt('warn', 'sidecar', `no pong ${OOM_PONG_MS / 1000}s after a GPU out-of-memory error; restarting the ears`)
+        this.trace('heartbeat_lost', { missed: this.awaitingPongs, reason })
+        this.restart()
+      }
+    }, OOM_PONG_MS)
+    this.oomCheck.unref?.()
   }
 
   private closeSocket(): void {
@@ -368,7 +406,7 @@ export class SidecarService {
     this.modelsReady = false
     p.removeAllListeners('exit')
     this.closeSocket()
-    p.kill()
+    killTree(p)
     this.setStatus('off', 'idle; starts again when you press Voice')
   }
 
@@ -402,7 +440,7 @@ export class SidecarService {
         this.start()
       })
       this.closeSocket()
-      p.kill()
+      killTree(p)
       return
     }
     this.start()
@@ -413,7 +451,7 @@ export class SidecarService {
     if (this.restartTimer) clearTimeout(this.restartTimer)
     if (this.idleTimer) clearTimeout(this.idleTimer)
     this.closeSocket()
-    this.proc?.kill()
+    if (this.proc) killTree(this.proc)
     this.proc = null
     this.modelsReady = false
     this.setStatus('off')

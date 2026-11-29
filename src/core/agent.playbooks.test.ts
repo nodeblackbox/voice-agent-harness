@@ -165,6 +165,34 @@ describe('Agent: playbooks', () => {
       expect(traces.find((t) => t.ev === 'jev.timeout')).toMatchObject({ ms: 100, questions: ['intent'] })
     })
 
+    it('asks Jev as soon as the user stops talking, on the partial transcript, and the reply reuses that answer', async () => {
+      const fetch = vi.fn(async () => new Response(JSON.stringify(answer('idea'))))
+      const { agent, traces } = make(settings, () => [idea()], client(fetch as never))
+      agent.setMic(true)
+      agent.onSpeechStart()
+      agent.onPartial('maybe we could have a spend tab one day')
+      agent.onSpeechEnd({ reason: 'done', silenceMs: 480, turnP: 0.95 })
+      expect(fetch).toHaveBeenCalledTimes(1)
+      agent.onFinal('Maybe we could have a spend tab one day.', 100)
+      await vi.waitFor(() => expect(prompts.length).toBe(1))
+      expect(fetch).toHaveBeenCalledTimes(1)
+      expect(prompts[0]!.live).toContain('- Idea, not instruction (goal:')
+      expect(traces.find((t) => t.ev === 'jev.request')).toMatchObject({ early: true, questions: ['intent'] })
+    })
+
+    it('asks again when the final transcript says something else than the partial one', async () => {
+      const fetch = vi.fn(async () => new Response(JSON.stringify(answer('idea'))))
+      const { agent, traces } = make(settings, () => [idea()], client(fetch as never))
+      agent.setMic(true)
+      agent.onSpeechStart()
+      agent.onPartial('maybe we')
+      agent.onSpeechEnd({ reason: 'done', silenceMs: 480, turnP: 0.95 })
+      agent.onFinal('Maybe we could have a spend tab one day, with totals per provider.', 100)
+      await vi.waitFor(() => expect(prompts.length).toBe(1))
+      expect(fetch).toHaveBeenCalledTimes(2)
+      expect(traces.find((t) => t.ev === 'jev.request')!.early).toBeUndefined()
+    })
+
     it('asks nothing when no playbook needs Jev, when it is switched off, or without a key', async () => {
       const fetch = vi.fn(async () => new Response(JSON.stringify(answer('idea'))))
       await make(settings, () => [template()], client(fetch as never)).turn('hello')

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ChatMessage } from '@shared/types'
 import { parsePlaybook, type Playbook } from '../playbooks/schema'
-import { readAnswers, turnQuestions, turnState, ROOT_QUESTION } from './turn'
+import { readAnswers, sameMessage, turnQuestions, turnState, ROOT_QUESTION } from './turn'
 
 const pb = (id: string, triggers: string): Playbook => {
   const r = parsePlaybook(id, `---\ntitle: ${id}\ngoal: x.\ntriggers:\n${triggers}\n---\nDo.\n`)
@@ -36,5 +36,17 @@ describe('Jev turn questions', () => {
     expect(readAnswers(answers, plan, 0.5)).toEqual({ intent: 'unsure', intentP: 0.42, asks: { push: 0.9 } })
     expect(readAnswers(answers, plan, 0.4).intent).toBe('idea')
     expect(readAnswers(answers, { root: false, asks: [] }, 0.5)).toEqual({ intent: null, intentP: null, asks: {} })
+  })
+})
+
+describe('sameMessage', () => {
+  it('matches a partial transcript to its final one, despite punctuation and a word or two', () => {
+    expect(sameMessage('maybe we could have a spend tab one day', 'Maybe we could have a spend tab, one day.')).toBe(true)
+    expect(sameMessage('so what if we add um a spend tab', 'So what if we add a spend tab?')).toBe(true)
+  })
+  it('does not match a partial that missed the end of what was said, or a different message', () => {
+    expect(sameMessage('maybe we', 'Maybe we could have a spend tab one day.')).toBe(false)
+    expect(sameMessage('add a spend tab now', 'remove the spend tab now')).toBe(false)
+    expect(sameMessage('', 'anything')).toBe(false)
   })
 })

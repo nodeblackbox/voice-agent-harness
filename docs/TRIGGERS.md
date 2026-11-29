@@ -224,7 +224,7 @@ steps:
 
 Add to `DEBUGGING.md`:
 
-- `jev.request{questions, ms, inputTokens}`, `jev.answer{name, answer, p}`, `jev.timeout{ms}`, `jev.error{status}`
+- `jev.request{questions, ms, inputTokens, early?}`, `jev.answer{name, answer, p}`, `jev.timeout{ms}`, `jev.error{status}`
 - `trigger.fired{id, by: event|when|said|ask, why}`, `trigger.dropped{id, reason: cooldown|gate|disabled|cap|user_speaking}`
 - `playbook.applied{id, mode, chars}`
 - `runbook.start{id, runId, trigger}`, `runbook.step{runId, step, kind, outcome, ms}`, `runbook.done{runId, status, steps, ms}`

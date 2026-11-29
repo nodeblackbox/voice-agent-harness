@@ -45,6 +45,30 @@ export function turnState(latest: string, earlier: ChatMessage[]): { latest: str
   return prior.length ? { latest: text, earlier: prior } : { latest: text }
 }
 
+const words = (t: string): string[] => t.toLowerCase().match(/[a-z0-9']+/g) ?? []
+
+/**
+ * Two transcripts of one message that Jev would read the same way: the partial one Jev was asked about when the user
+ * stopped talking, and the final one. Most of the final's words appear in the partial, and neither is much longer.
+ */
+export function sameMessage(partial: string, final: string): boolean {
+  const a = words(partial)
+  const b = words(final)
+  if (!a.length || !b.length) return false
+  if (Math.min(a.length, b.length) / Math.max(a.length, b.length) < 0.8) return false
+  const have = new Map<string, number>()
+  for (const w of a) have.set(w, (have.get(w) ?? 0) + 1)
+  let shared = 0
+  for (const w of b) {
+    const n = have.get(w) ?? 0
+    if (n > 0) {
+      shared++
+      have.set(w, n - 1)
+    }
+  }
+  return shared / b.length >= 0.85
+}
+
 /** The answers as engine facts. Below `intentMin` the reading is "unsure", which no template treats as an instruction. */
 export function readAnswers(answers: Record<string, Answer>, plan: { root: boolean; asks: Playbook[] }, intentMin: number): JevFacts {
   const facts: JevFacts = { intent: null, intentP: null, asks: {} }

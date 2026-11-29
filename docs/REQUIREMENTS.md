@@ -12,6 +12,16 @@ this is the "why" and the bar each part has to meet.
 - **Fast first words.** Latency is the main complaint about any voice; first audio should come within
   about a second of the end of speech. Slow paths (cold model loads, throttled Edge, slow hosted voices)
   are measured in the trace and fixed, not tolerated.
+- **Never talk over the user.** Speech that starts while a reply is on its way is a barge-in, even when the
+  user carried on a few hundred ms after a pause (before the ears were told the agent was busy); a reply
+  that would start while they are already talking again waits and merges with what follows.
+- **Background helpers don't hold up the reply.** Jev (the playbook classifier) is asked as soon as the user
+  stops talking, on the partial transcript, and the reply reuses that answer. Background jobs withhold tools
+  by refusing to run them, never by removing them (that throws the prompt cache away).
+- **Recover from a GPU or memory squeeze in seconds.** A restart of the ears or Kokoro ends the whole
+  process tree (a venv python.exe is only a launcher), connects to the new process's port, and a CUDA
+  out-of-memory error triggers a check within 4 s. Kokoro is only loaded when Edge actually fails, not
+  when its sockets are merely busy.
 - **Nothing the user says is lost.** No dropped words while a model reloads, no cut-off replies without
   a reason in the log.
 
