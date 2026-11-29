@@ -449,9 +449,15 @@ export interface Project {
   id: string
   name: string
   path?: string
+  /** One line for the project card and for Ava's project list (at most PROJECT_DESCRIPTION_MAX characters). */
+  description?: string
   defaultStyleId?: string
+  /** Claude Code sessions linked to this project by hand or by voice, besides those working inside its folder. Set by linkSession, never by saveProject. */
+  sessionIds?: string[]
   createdAt: number
 }
+
+export const PROJECT_DESCRIPTION_MAX = 140
 
 /** Free text kept with a project: what the user or Ava wants remembered about that project's work. */
 export interface ProjectNote {
@@ -459,8 +465,20 @@ export interface ProjectNote {
   projectId: string
   text: string
   source: 'user' | 'agent'
+  /** A paragraph, one bullet point, or a todo with a checkbox. */
+  kind: ProjectNoteKind
+  /** Only meaningful for todos. */
+  done: boolean
   createdAt: number
   updatedAt: number
+}
+
+export type ProjectNoteKind = 'note' | 'bullet' | 'todo'
+export const PROJECT_NOTE_KINDS: ProjectNoteKind[] = ['note', 'bullet', 'todo']
+export interface ProjectNotePatch {
+  text?: string
+  kind?: ProjectNoteKind
+  done?: boolean
 }
 
 export interface PendingMemorySave {

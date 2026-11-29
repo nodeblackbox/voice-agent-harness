@@ -100,9 +100,13 @@ const api: VoiceAgentApi = {
     files: (id) => invoke(IPC.projectsFiles, id),
     read: (id, rel) => invoke(IPC.projectsRead, id, rel),
     notes: (id) => invoke(IPC.projectsNotes, id),
-    addNote: (id, text) => invoke(IPC.projectsNoteAdd, id, text),
-    updateNote: (noteId, text) => invoke(IPC.projectsNoteUpdate, noteId, text),
-    deleteNote: (noteId) => invoke(IPC.projectsNoteDelete, noteId)
+    addNote: (id, text, kind) => invoke(IPC.projectsNoteAdd, id, text, kind),
+    updateNote: (noteId, patch) => invoke(IPC.projectsNoteUpdate, noteId, patch),
+    deleteNote: (noteId) => invoke(IPC.projectsNoteDelete, noteId),
+    setDescription: (id, description) => invoke(IPC.projectsDescribe, id, description),
+    linkSession: (id, sessionId) => invoke(IPC.projectsLinkSession, id, sessionId),
+    unlinkSession: (id, sessionId) => invoke(IPC.projectsUnlinkSession, id, sessionId),
+    openInCode: (id) => invoke(IPC.projectsOpenInCode, id)
   },
   sessions: {
     list: () => invoke(IPC.sessionsList),

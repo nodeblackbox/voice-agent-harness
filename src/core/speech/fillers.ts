@@ -85,10 +85,14 @@ export function toolLabel(toolName: string): string {
       linear_create_issue: 'Creating an issue',
       linear_update_issue: 'Updating an issue',
       linear_comment: 'Commenting on an issue',
-      project_list: 'Listing projects',
-      project_add: 'Adding a project',
-      project_open: 'Opening the project',
-      project_notes: 'Project notes'
+      list_projects: 'Listing projects',
+      add_project: 'Adding a project',
+      open_project: 'Opening the project',
+      set_project_description: 'Updating the project',
+      read_project_notes: 'Reading the project notes',
+      add_project_note: 'Noting that down',
+      link_claude_session_to_project: 'Linking the session',
+      start_claude_from_project: 'Starting Claude on the project'
     }[toolName] ?? toolName
   )
 }

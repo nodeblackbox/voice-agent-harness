@@ -1,10 +1,11 @@
 /** A project's folder like a file explorer: a tree on the left, the selected file read-only on the right. */
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { ChevronRight, File, Folder, FolderOpen, RefreshCw, Search } from 'lucide-react'
+import { ChevronRight, Code2, File, Folder, FolderOpen, RefreshCw, Search } from 'lucide-react'
 import type { CcFile, CcFileContent } from '@shared/claude'
 import type { Project } from '@shared/types'
 import { T, alpha } from '../../theme'
 import { useStore } from '../../state/store'
+import { Btn } from '../../components/primitives'
 import { buildTree, fmtBytes, type TreeNode } from '../claude/feed'
 
 function Row({ node, depth, open, toggle, selected, select }: { node: TreeNode; depth: number; open: Set<string>; toggle: (p: string) => void; selected: string | null; select: (p: string) => void }) {
@@ -43,6 +44,7 @@ export function ProjectFiles({ project }: { project: Project }) {
   const [selected, setSelected] = useState<string | null>(null)
   const [content, setContent] = useState<CcFileContent | { error: string } | null>(null)
   const [filter, setFilter] = useState('')
+  const pushToast = useStore((s) => s.pushToast)
 
   const refresh = useCallback(async () => {
     try {
@@ -86,11 +88,21 @@ export function ProjectFiles({ project }: { project: Project }) {
   const openSet = filter.trim() ? new Set(shown.filter((f) => f.dir).map((f) => f.path)) : open
   const toggle = (p: string) => setOpen((o) => { const n = new Set(o); if (n.has(p)) n.delete(p); else n.add(p); return n })
 
+  const openInCode = async () => {
+    const r = await window.api.projects.openInCode(project.id)
+    if (!r.ok) pushToast('warn', r.error)
+  }
+
   if (!project.path) return <div className="text-sm p-6" style={{ color: T.text3 }}>This project has no folder. Edit it and add one to browse its files here.</div>
   const fileCount = (files ?? []).filter((f) => !f.dir).length
   const text = content && 'kind' in content && content.kind === 'text' ? content : null
   return (
-    <div className="flex" style={{ height: 420, border: `1px solid ${T.border}`, borderRadius: 12, overflow: 'hidden' }}>
+    <div className="flex flex-col gap-2 flex-1 min-h-0">
+    <div className="flex items-center gap-2">
+      <span className="text-xs truncate flex-1" title={project.path} style={{ color: T.text3, fontFamily: T.mono }}>{project.path}</span>
+      <Btn small icon={Code2} onClick={() => void openInCode()}>Open in VS Code</Btn>
+    </div>
+    <div className="flex flex-1 min-h-0" style={{ minHeight: 360, border: `1px solid ${T.border}`, borderRadius: 12, overflow: 'hidden' }}>
       <div className="flex flex-col" style={{ width: 280, borderRight: `1px solid ${T.border}`, background: T.rail, flexShrink: 0 }}>
         <div className="px-2.5 py-2 flex items-center gap-1.5" style={{ borderBottom: `1px solid ${T.border}` }}>
           <Search size={12} style={{ color: T.text3 }} />
@@ -126,6 +138,7 @@ export function ProjectFiles({ project }: { project: Project }) {
           </>
         )}
       </div>
+    </div>
     </div>
   )
 }

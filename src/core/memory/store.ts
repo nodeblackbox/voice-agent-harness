@@ -1,5 +1,6 @@
 import { DatabaseSync } from 'node:sqlite'
-import type { ChatMessage, MemoryEntry, MemoryHistoryEntry, MemoryKind, MemoryScope, MemorySnapshot, Project, ProjectNote, Session } from '@shared/types'
+import { PROJECT_DESCRIPTION_MAX, PROJECT_NOTE_KINDS } from '@shared/types'
+import type { ChatMessage, MemoryEntry, MemoryHistoryEntry, MemoryKind, MemoryScope, MemorySnapshot, Project, ProjectNote, ProjectNoteKind, ProjectNotePatch, Session } from '@shared/types'
 import { DEFAULT_TUNING } from '@shared/tuning'
 
 export const GLOBAL_SCOPE = 'global'
@@ -9,6 +10,8 @@ CREATE TABLE IF NOT EXISTS scopes(
   id TEXT PRIMARY KEY, name TEXT NOT NULL, created_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS projects(
   id TEXT PRIMARY KEY, name TEXT NOT NULL, path TEXT, default_style_id TEXT, created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS project_sessions(
+  project_id TEXT NOT NULL, session_id TEXT NOT NULL, PRIMARY KEY(project_id, session_id));
 CREATE TABLE IF NOT EXISTS project_notes(
   id INTEGER PRIMARY KEY AUTOINCREMENT, project_id TEXT NOT NULL, text TEXT NOT NULL, source TEXT NOT NULL,
   created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
@@ -58,16 +61,21 @@ type EntryRow = {
   updated_at: number
 }
 
-type NoteRow = { id: number; project_id: string; text: string; source: string; created_at: number; updated_at: number }
+type NoteRow = { id: number; project_id: string; text: string; source: string; kind: string; done: number; created_at: number; updated_at: number }
 
 const toNote = (r: NoteRow): ProjectNote => ({
   id: r.id,
   projectId: r.project_id,
   text: r.text,
   source: r.source === 'agent' ? 'agent' : 'user',
+  kind: (PROJECT_NOTE_KINDS as string[]).includes(r.kind) ? (r.kind as ProjectNoteKind) : 'note',
+  done: r.done === 1,
   createdAt: r.created_at,
   updatedAt: r.updated_at
 })
+
+/** One line: whitespace collapsed, cut to the card's limit. */
+const clipDescription = (s: string): string => s.replace(/\s+/g, ' ').trim().slice(0, PROJECT_DESCRIPTION_MAX)
 
 const STOPWORDS = new Set(
   'a an the and or but if then so of to in on at for with by from as is are was were be been it this that these those i you we they he she my your our their me us them what when where which who how why do does did can could would should will just like about into over under up down out not no yes'.split(' ')
@@ -99,7 +107,16 @@ export class MemoryStore {
     this.db = new DatabaseSync(path)
     this.db.exec('PRAGMA journal_mode = WAL')
     this.db.exec(SCHEMA)
+    // columns added after the first release: older databases get them here, new ones already have them
+    this.addColumn('projects', 'description', "TEXT NOT NULL DEFAULT ''")
+    this.addColumn('project_notes', 'kind', "TEXT NOT NULL DEFAULT 'note'")
+    this.addColumn('project_notes', 'done', 'INTEGER NOT NULL DEFAULT 0')
     this.ensureScope(GLOBAL_SCOPE, 'Global')
+  }
+
+  private addColumn(table: string, column: string, def: string): void {
+    const cols = this.db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>
+    if (!cols.some((c) => c.name === column)) this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${def}`)
   }
 
   close(): void {
@@ -128,26 +145,46 @@ export class MemoryStore {
       id: string
       name: string
       path: string | null
+      description: string | null
       default_style_id: string | null
       created_at: number
     }>
+    const links = this.db.prepare('SELECT project_id, session_id FROM project_sessions ORDER BY rowid').all() as Array<{ project_id: string; session_id: string }>
     return rows.map((r) => ({
       id: r.id,
       name: r.name,
       path: r.path ?? undefined,
+      description: r.description || undefined,
       defaultStyleId: r.default_style_id ?? undefined,
+      sessionIds: links.filter((l) => l.project_id === r.id).map((l) => l.session_id),
       createdAt: r.created_at
     }))
   }
 
+  /** Create or update a project. Its linked sessions are left alone (see linkSession); a missing description keeps the stored one. */
   saveProject(p: Project): void {
+    const description = p.description === undefined ? null : clipDescription(p.description)
     this.db
       .prepare(
-        `INSERT INTO projects(id, name, path, default_style_id, created_at) VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT(id) DO UPDATE SET name = excluded.name, path = excluded.path, default_style_id = excluded.default_style_id`
+        `INSERT INTO projects(id, name, path, description, default_style_id, created_at) VALUES (?, ?, ?, COALESCE(?, ''), ?, ?)
+         ON CONFLICT(id) DO UPDATE SET name = excluded.name, path = excluded.path, default_style_id = excluded.default_style_id,
+           description = COALESCE(?, description)`
       )
-      .run(p.id, p.name, p.path ?? null, p.defaultStyleId ?? null, p.createdAt)
+      .run(p.id, p.name, p.path ?? null, description, p.defaultStyleId ?? null, p.createdAt, description)
     this.ensureScope(p.id, p.name)
+  }
+
+  /** Set the one-line description shown on the project's card. An empty string clears it. */
+  setProjectDescription(id: string, description: string): boolean {
+    return Number(this.db.prepare('UPDATE projects SET description = ? WHERE id = ?').run(clipDescription(description), id).changes) > 0
+  }
+
+  linkSession(projectId: string, sessionId: string): void {
+    this.db.prepare('INSERT OR IGNORE INTO project_sessions(project_id, session_id) VALUES (?, ?)').run(projectId, sessionId)
+  }
+
+  unlinkSession(projectId: string, sessionId: string): void {
+    this.db.prepare('DELETE FROM project_sessions WHERE project_id = ? AND session_id = ?').run(projectId, sessionId)
   }
 
   deleteProject(id: string): void {
@@ -155,24 +192,32 @@ export class MemoryStore {
     this.db.prepare('DELETE FROM entries WHERE scope_id = ?').run(id)
     this.db.prepare('DELETE FROM scopes WHERE id = ?').run(id)
     this.db.prepare('DELETE FROM project_notes WHERE project_id = ?').run(id)
+    this.db.prepare('DELETE FROM project_sessions WHERE project_id = ?').run(id)
   }
 
-  // ---- project notes: free text kept with a project, separate from memory entries ----------
+  // ---- project notes: entries kept with a project (paragraphs, bullets, todos), separate from memory entries ----
   notes(projectId: string): ProjectNote[] {
     const rows = this.db.prepare('SELECT * FROM project_notes WHERE project_id = ? ORDER BY created_at, id').all(projectId) as NoteRow[]
     return rows.map(toNote)
   }
 
-  addNote(projectId: string, text: string, source: ProjectNote['source']): ProjectNote {
+  addNote(projectId: string, text: string, source: ProjectNote['source'], kind: ProjectNoteKind = 'note'): ProjectNote {
     const now = Date.now()
-    const r = this.db.prepare('INSERT INTO project_notes(project_id, text, source, created_at, updated_at) VALUES (?, ?, ?, ?, ?)').run(projectId, text.trim(), source, now, now)
+    const r = this.db
+      .prepare('INSERT INTO project_notes(project_id, text, source, kind, done, created_at, updated_at) VALUES (?, ?, ?, ?, 0, ?, ?)')
+      .run(projectId, text.trim(), source, kind, now, now)
     return toNote(this.db.prepare('SELECT * FROM project_notes WHERE id = ?').get(Number(r.lastInsertRowid)) as NoteRow)
   }
 
-  updateNote(id: number, text: string): ProjectNote | undefined {
-    this.db.prepare('UPDATE project_notes SET text = ?, updated_at = ? WHERE id = ?').run(text.trim(), Date.now(), id)
-    const row = this.db.prepare('SELECT * FROM project_notes WHERE id = ?').get(id) as NoteRow | undefined
-    return row ? toNote(row) : undefined
+  /** Change any of a note's text, kind and checkbox. Empty text is ignored (delete the note instead). */
+  updateNote(id: number, patch: ProjectNotePatch): ProjectNote | undefined {
+    const cur = this.db.prepare('SELECT * FROM project_notes WHERE id = ?').get(id) as NoteRow | undefined
+    if (!cur) return undefined
+    const text = patch.text?.trim() ? patch.text.trim() : cur.text
+    const kind = patch.kind && PROJECT_NOTE_KINDS.includes(patch.kind) ? patch.kind : cur.kind
+    const done = patch.done === undefined ? cur.done : patch.done ? 1 : 0
+    this.db.prepare('UPDATE project_notes SET text = ?, kind = ?, done = ?, updated_at = ? WHERE id = ?').run(text, kind, done, Date.now(), id)
+    return toNote(this.db.prepare('SELECT * FROM project_notes WHERE id = ?').get(id) as NoteRow)
   }
 
   deleteNote(id: number): boolean {

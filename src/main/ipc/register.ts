@@ -2,11 +2,12 @@ import { dialog, ipcMain, shell, type BrowserWindow } from 'electron'
 import { checkRoot } from '@core/explore/roots'
 import { generateText } from 'ai'
 import { IPC } from '@shared/ipc'
-import type { CloudTtsProvider, KeyName, LogLevel, PlaybookLabel, McpServerConfig, MemoryEntry, Project, PromptStyle, Provider, ServiceStatus, Settings, Skill, StyleDraft, TtsEngineId } from '@shared/types'
+import type { CloudTtsProvider, KeyName, LogLevel, PlaybookLabel, McpServerConfig, MemoryEntry, Project, ProjectNoteKind, ProjectNotePatch, PromptStyle, Provider, ServiceStatus, Settings, Skill, StyleDraft, TtsEngineId } from '@shared/types'
 import type { Agent } from '@core/agent'
 import { MODELS, findModel } from '@core/providers/models'
 import { resolveModel } from '@core/providers/resolve'
 import { withProjectDefaults } from '@core/projects'
+import { vscodeFolderUrl } from '@shared/projects'
 import { listWorkspace, readWorkspaceFile } from '@core/claude/files'
 import type { EdgeRouteService } from '../services/edgeRoute'
 import { BUILTIN_STYLES } from '@core/prompts/styles'
@@ -205,9 +206,32 @@ export function registerIpc(d: IpcDeps): void {
     return root ? readWorkspaceFile(root, rel) : { error: 'This project has no folder.' }
   })
   h(IPC.projectsNotes, (_e, id: string) => d.store.notes(id))
-  h(IPC.projectsNoteAdd, (_e, id: string, text: string) => (text?.trim() ? d.store.addNote(id, text, 'user') : undefined))
-  h(IPC.projectsNoteUpdate, (_e, noteId: number, text: string) => (text?.trim() ? d.store.updateNote(noteId, text) : undefined))
+  h(IPC.projectsNoteAdd, (_e, id: string, text: string, kind?: ProjectNoteKind) => (text?.trim() ? d.store.addNote(id, text, 'user', kind) : undefined))
+  h(IPC.projectsNoteUpdate, (_e, noteId: number, patch: ProjectNotePatch) => d.store.updateNote(noteId, patch ?? {}))
   h(IPC.projectsNoteDelete, (_e, noteId: number) => d.store.deleteNote(noteId))
+  h(IPC.projectsDescribe, (_e, id: string, description: string) => {
+    d.store.setProjectDescription(id, String(description ?? ''))
+    return d.store.projects()
+  })
+  h(IPC.projectsLinkSession, (_e, id: string, sessionId: string) => {
+    d.store.linkSession(id, sessionId)
+    return d.store.projects()
+  })
+  h(IPC.projectsUnlinkSession, (_e, id: string, sessionId: string) => {
+    d.store.unlinkSession(id, sessionId)
+    return d.store.projects()
+  })
+  // opens only a registered project's own folder, through VS Code's URL handler (no shell, no path ever reaches a command line)
+  h(IPC.projectsOpenInCode, async (_e, id: string) => {
+    const root = projectRoot(id)
+    if (!root) return { ok: false, error: 'This project has no folder.' }
+    try {
+      await shell.openExternal(vscodeFolderUrl(root))
+      return { ok: true }
+    } catch (e) {
+      return { ok: false, error: `Could not open VS Code: ${(e as Error).message}` }
+    }
+  })
 
   h(IPC.sessionsList, () => d.store.sessions())
   h(IPC.sessionsNew, () => d.agent.newSession())

@@ -28,6 +28,8 @@ import type {
   MemoryHistoryEntry,
   MemoryScope,
   ProjectNote,
+  ProjectNoteKind,
+  ProjectNotePatch,
   ModelInfo,
   Project,
   PromptStyle,
@@ -164,9 +166,16 @@ export interface VoiceAgentApi {
     files(id: string): Promise<CcFile[]>
     read(id: string, rel: string): Promise<CcFileContent | { error: string }>
     notes(id: string): Promise<ProjectNote[]>
-    addNote(id: string, text: string): Promise<ProjectNote | undefined>
-    updateNote(noteId: number, text: string): Promise<ProjectNote | undefined>
+    addNote(id: string, text: string, kind?: ProjectNoteKind): Promise<ProjectNote | undefined>
+    updateNote(noteId: number, patch: ProjectNotePatch): Promise<ProjectNote | undefined>
     deleteNote(noteId: number): Promise<boolean>
+    /** The one-line description on the project's card ('' clears it). */
+    setDescription(id: string, description: string): Promise<Project[]>
+    /** Tie a Claude Code session to the project, or let go of it. */
+    linkSession(id: string, sessionId: string): Promise<Project[]>
+    unlinkSession(id: string, sessionId: string): Promise<Project[]>
+    /** Open the project's folder in VS Code. */
+    openInCode(id: string): Promise<{ ok: true } | { ok: false; error: string }>
   }
   sessions: {
     list(): Promise<Session[]>

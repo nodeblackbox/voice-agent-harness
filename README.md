@@ -163,7 +163,7 @@ Each session is fenced to its own folder. Anything outside it, any delete, any p
 | 🎙️ **A real voice loop** | Parakeet speech recognition on your GPU, an end-of-turn model instead of a silence timer, replies that start speaking after the first sentence, barge-in that cancels everything in about 100 ms, and "go on" that resumes from the exact cut. |
 | 🔊 **Any voice** | Edge TTS by default (free, keyless), Kokoro as the local fallback, or ElevenLabs, Fish Audio, Inworld and Qwen with their voices and models listed live in Settings. Expressive engines get `[laughs]`-style delivery cues from the model. |
 | 🧠 **Any brain** | Anthropic, OpenAI, Groq, Google Gemini or xAI. Only providers you have a key for are offered, and a rate-limited or failing model falls through to the next one mid-turn. |
-| 🗂️ **Memory and projects** | SQLite with full-text search, global and per-project, with a history and undo. Projects carry a folder, notes and a default prompt style. |
+| 🗂️ **Memory and projects** | SQLite with full-text search, global and per-project, with a history and undo. Projects carry a folder, a short description, notes and todos, and a default prompt style. |
 | 🧩 **Styles, skills, MCP** | Prompt styles drafted with AI, trigger-and-procedure skills, any MCP server (stdio or streamable HTTP) added from Settings. |
 | 🔎 **Local web search** | SearXNG started on demand, with `web_search`, `read_page` and `research` tools. |
 | 📂 **PC explorer** | Hand it a goal ("find my lemon AI project on the D drive") and it searches, retries and reads until it is done, inside the folders you approve, within 12 steps and 45 seconds. It can make a small text edit when asked (backup kept) and run an allowlist of read-only commands (`ls`, `cat`, `grep`, `find`, `git status`, `git log`). It can never delete, move, create, install or go online; secrets files are never opened; every action is logged. |
@@ -182,6 +182,28 @@ Each session is fenced to its own folder. Anything outside it, any delete, any p
 </table>
 
 <br/>
+
+## Projects panel
+
+Projects has two columns, like the Claude Code view. The left column is a card per project: its name, a one-line description, and a badge saying whether a Claude Code session is linked and whether it is running. Click a card to select it. The right side has two tabs:
+
+- **File Explorer**: the project's folder as a tree. Click a file to read it in the built-in viewer; **Open in VS Code** opens the folder.
+- **Notes**: entries you can edit by hand. Each is a note, a bullet or a todo with a checkbox, added in any order and changeable later.
+
+Selecting a project does not make it the active one (the one whose memory Ava uses); **Make active** does. Notes, descriptions and session links are stored per project in the app's own database.
+
+Voice commands (the tools behind them in brackets):
+
+| Say | Tool |
+|---|---|
+| "Add a project called landing page in D:\sites\landing" | `add_project` |
+| "Open the landing page project" | `open_project` |
+| "What projects do I have?" (names and descriptions only) | `list_projects` |
+| "Describe landing page as the marketing site" | `set_project_description` |
+| "Read me the landing page notes" (one project, only when asked) | `read_project_notes` |
+| "Add a todo to landing page: fix the footer" | `add_project_note` |
+| "Link the docs session to landing page" | `link_claude_session_to_project` |
+| "Start Claude on landing page and tidy the footer" | `start_claude_from_project` |
 
 ## Quick start
 
