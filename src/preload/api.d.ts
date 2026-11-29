@@ -1,5 +1,6 @@
 import type { DiagramCheck, DiagramDoc, DiagramSummary } from '@shared/diagram'
 import type { ConsoleEntry } from '@shared/console'
+import type { SessionUsage } from '@shared/usage'
 import type { LinearBoard, LinearIssueCreate, LinearIssueDetail, LinearIssuePatch } from '@shared/linear'
 import type { CcAccount, CcAnswer, CcEvent, CcExternal, CcFile, CcFileContent, CcFileSaved, CcMode, CcResult, CcSession } from '@shared/claude'
 import type {
@@ -249,6 +250,8 @@ export interface VoiceAgentApi {
     trace(sessionId?: string | null, limit?: number): Promise<TraceEvent[]>
     lastTurn(): Promise<TraceEvent[]>
     summary(): Promise<SessionSummary>
+    /** Tokens and cost of every kept session trace, oldest first, for the console's history chart. */
+    usageHistory(): Promise<SessionUsage[]>
   }
   /** The live console: this run's log lines and trace events so far, then batches as they happen. */
   console: {

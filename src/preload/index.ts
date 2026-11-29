@@ -172,7 +172,8 @@ const api: VoiceAgentApi = {
     suggest: () => invoke(IPC.diagSuggest),
     trace: (sessionId, limit) => invoke(IPC.traceSession, sessionId, limit),
     lastTurn: () => invoke(IPC.traceLastTurn),
-    summary: () => invoke(IPC.sessionSummary)
+    summary: () => invoke(IPC.sessionSummary),
+    usageHistory: () => invoke(IPC.usageHistory)
   },
   console: {
     history: () => invoke(IPC.consoleHistory),

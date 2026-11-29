@@ -26,6 +26,7 @@ import type { LinearIssueCreate, LinearIssuePatch } from '@shared/linear'
 import type { DiagramCheck } from '@shared/diagram'
 import { CC_MODES, type CcAnswer, type CcMode } from '@shared/claude'
 import { consoleHistory, log, logAt } from '../services/log'
+import { usageHistory } from '../services/usageHistory'
 import { diagnosticsReport, lastTurn, listLogs, openLogsFolder, readTrace, sessionAnalysis, suggestTuning, tailLog } from '../services/diagnostics'
 
 const LEVELS = new Set<LogLevel>(['debug', 'info', 'warn', 'error'])
@@ -280,6 +281,7 @@ export function registerIpc(d: IpcDeps): void {
   h(IPC.traceSession, (_e, sessionId?: string | null, limit?: number) => readTrace(sessionId ?? d.agent.currentSessionId, limit))
   h(IPC.traceLastTurn, () => lastTurn(d.agent.currentSessionId))
   h(IPC.sessionSummary, () => d.agent.summary())
+  h(IPC.usageHistory, () => usageHistory())
   h(IPC.openExternal, (_e, url: string) => {
     if (/^https?:\/\//.test(url)) return shell.openExternal(url)
     log('ipc', `refused to open ${url}`)

@@ -1,12 +1,13 @@
 /**
  * What the run has spent, above the console rows: tokens and list-price dollars for the replies, and on
- * expanding it, the split by model, how much each tool fed back into the prompt, and the Claude Code sessions.
+ * expanding it, a bar per reply and per day, the split by model, how much each tool fed back into the prompt, and the Claude Code sessions.
  */
 import { useMemo, useState } from 'react'
 import { ChevronRight, Coins } from 'lucide-react'
 import type { ConsoleEntry } from '@shared/console'
 import { fmtTokens, fmtUsd } from '@shared/pricing'
 import { summarizeUsage } from '@shared/usage'
+import { DaysChart, RepliesChart } from './UsageCharts'
 import { T, alpha } from '../../theme'
 import { useStore } from '../../state/store'
 
@@ -74,6 +75,10 @@ export function UsageStrip({ entries, compact }: { entries: ConsoleEntry[]; comp
       </button>
       {open && (
         <div className="va-fade flex flex-wrap gap-x-8 gap-y-3" style={{ padding: compact ? '2px 10px 10px 32px' : '2px 16px 12px 38px' }}>
+          <div className="w-full flex flex-wrap gap-x-10 gap-y-4" style={{ paddingBottom: 4 }}>
+            <RepliesChart replies={u.replies} />
+            <DaysChart />
+          </div>
           {u.byModel.length > 0 && (
             <Table
               title="Replies by model"

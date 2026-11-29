@@ -113,6 +113,7 @@ export const IPC = {
   traceSession: 'trace:session',
   traceLastTurn: 'trace:last-turn',
   sessionSummary: 'session:summary',
+  usageHistory: 'usage:history',
   trainingConfig: 'training:config',
   trainingTapStart: 'training:tap-start',
 
