@@ -12,6 +12,7 @@ import { Agent, type CloudTtsEngine } from '@core/agent'
 import { ElevenLabsEngine, FishEngine, InworldEngine, type CloudTtsDeps } from '@core/speech/cloud'
 import { QwenEngine } from '@core/speech/qwen'
 import { MemoryStore } from '@core/memory/store'
+import { withProjectDefaults } from '@core/projects'
 import { findModel } from '@core/providers/models'
 import { resolveModel } from '@core/providers/resolve'
 import { initLog, log, logAt, logError, onConsole, trace, tracePath, type LogLevel } from './services/log'
@@ -404,6 +405,7 @@ ${fetchedList.text}`
     claude: claude.manager,
     diagrams: { library: diagrams.library, check: diagrams.check },
     linear,
+    activateProject: (id) => emit({ type: 'settings-changed', settings: settings.set(withProjectDefaults({ projectId: id }, settings.get(), store.projects())) }),
     appDir: () => appDir,
     // the explorer module: copies of files as they were before an edit, and one line per action taken or refused
     explore: {

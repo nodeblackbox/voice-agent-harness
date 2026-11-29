@@ -46,6 +46,7 @@ import { memoryTools } from './tools/memory'
 import { diagramContextBlock, diagramTools, type DiagramDeps } from './tools/diagram'
 import { searchTools, type SearchDeps } from './tools/search'
 import { linearTools } from './tools/linear'
+import { projectTools } from './tools/projects'
 import type { LinearClient } from './linear/client'
 import { exploreTools } from './tools/explore'
 import { EXPLORER_MAX_MS, ExplorerModule, type ExploreAction } from './explore'
@@ -102,6 +103,8 @@ export interface AgentDeps {
   diagrams?: DiagramDeps
   /** Linear (task tracker); the linear_* tools exist only when it has a key. */
   linear?: LinearClient
+  /** Make a project the active one (settings write and broadcast live in main); the project_open and project_add tools use it. */
+  activateProject?(id: string): void
   /** The folder this app's own source code is in, when it runs from source; the active project when none is picked. */
   appDir?: () => string | null
   /** For the explorer module: where a file's copy goes before an edit (no folder, no edits), and the action log. */
@@ -1784,6 +1787,18 @@ export class Agent {
         changed: () => this.deps.emit({ type: 'memory-changed' })
       })
     }
+    Object.assign(
+      tools,
+      projectTools({
+        store: this.deps.store,
+        folders: () => this.deps.claude?.folders() ?? [],
+        activate: (id) => this.deps.activateProject?.(id),
+        changed: () => this.deps.emit({ type: 'projects-changed' }),
+        show: (id) => this.deps.emit({ type: 'open-project', id }),
+        activeId: () => (s.projectId && s.projectId !== GLOBAL_SCOPE ? s.projectId : ''),
+        sessions: () => this.deps.claude?.list() ?? []
+      })
+    )
     if (this.deps.search.configured()) Object.assign(tools, searchTools(this.deps.search))
     if (this.exploreOn(s)) {
       Object.assign(tools, exploreTools({ module: this.explorer, run: s.explore.agent ? (goal, mayEdit, signal) => this.exploreWith(goal, mayEdit, model, s, signal) : undefined }))

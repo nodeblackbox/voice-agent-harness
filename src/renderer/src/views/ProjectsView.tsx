@@ -4,6 +4,8 @@ import type { Project } from '@shared/types'
 import { T } from '../theme'
 import { useStore } from '../state/store'
 import { Btn, Card, Empty, IconBtn, Page, Select, TextInput } from '../components/primitives'
+import { sessionsForProject } from '@shared/projectSessions'
+import { ProjectDetail } from './projects/ProjectDetail'
 
 interface Form {
   id?: string
@@ -45,6 +47,9 @@ export function ProjectsView() {
   const settings = useStore((s) => s.settings)
   const updateSettings = useStore((s) => s.updateSettings)
   const reloadProjects = useStore((s) => s.reloadProjects)
+  const focus = useStore((s) => s.projectFocus)
+  const setFocus = useStore((s) => s.setProjectFocus)
+  const sessions = useStore((s) => s.claudeSessions)
   const [editing, setEditing] = useState<Form | null>(null)
 
   const save = async (f: Form) => {
@@ -64,6 +69,7 @@ export function ProjectsView() {
   const remove = async (id: string) => {
     await window.api.projects.delete(id)
     await reloadProjects()
+    if (focus === id) setFocus(null)
     if (settings?.projectId === id) await updateSettings({ projectId: '' })
   }
 
@@ -72,7 +78,7 @@ export function ProjectsView() {
   return (
     <Page
       title="Projects"
-      sub="A project is a folder plus its own memory notebook and default prompt style. The active project decides what context gets injected."
+      sub="A project is a folder plus its own memory notebook, notes and default prompt style. The active project decides what context gets injected. Open one to browse its files, read its notes and see the Claude sessions working in it."
       actions={
         <Btn primary icon={Plus} onClick={() => setEditing({ name: '', path: '', defaultStyleId: '' })}>
           Add project
@@ -108,7 +114,14 @@ export function ProjectsView() {
               onCancel={() => setEditing(null)}
             />
           ) : (
-            <Card key={p.id} active={settings?.projectId === p.id} onClick={() => void updateSettings({ projectId: p.id })}>
+            <div key={p.id} className="flex flex-col gap-2">
+            <Card
+              active={settings?.projectId === p.id || focus === p.id}
+              onClick={() => {
+                setFocus(focus === p.id ? null : p.id)
+                void updateSettings({ projectId: p.id })
+              }}
+            >
               <div className="flex items-center gap-4">
                 <FolderKanban size={18} style={{ color: settings?.projectId === p.id ? T.cyan : T.text3 }} />
                 <div className="flex flex-col gap-0.5 flex-1 min-w-0">
@@ -129,6 +142,10 @@ export function ProjectsView() {
                     <span style={{ color: T.text3 }}>style</span>
                     <span>{styleName(p.defaultStyleId)}</span>
                   </span>
+                  <span className="flex flex-col">
+                    <span style={{ color: T.text3 }}>claude</span>
+                    <span>{p.path ? sessionsForProject(sessions, p).length : '-'}</span>
+                  </span>
                 </div>
                 <div className="flex gap-0.5" onClick={(e) => e.stopPropagation()}>
                   <IconBtn
@@ -140,9 +157,11 @@ export function ProjectsView() {
                   />
                   <IconBtn icon={Trash2} label="Delete" size={13} w={26} onClick={() => void remove(p.id)} />
                 </div>
-                <ChevronRight size={14} style={{ color: T.text3 }} />
+                <ChevronRight size={14} style={{ color: T.text3, transform: focus === p.id ? 'rotate(90deg)' : undefined, transition: 'transform .15s ease' }} />
               </div>
             </Card>
+            {focus === p.id && <ProjectDetail project={p} />}
+            </div>
           )
         )}
         {projects.length === 0 && !editing && <Empty>No projects yet. Add one to give it its own memory notebook.</Empty>}

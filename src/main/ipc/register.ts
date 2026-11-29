@@ -7,6 +7,7 @@ import type { Agent } from '@core/agent'
 import { MODELS, findModel } from '@core/providers/models'
 import { resolveModel } from '@core/providers/resolve'
 import { withProjectDefaults } from '@core/projects'
+import { listWorkspace, readWorkspaceFile } from '@core/claude/files'
 import type { EdgeRouteService } from '../services/edgeRoute'
 import { BUILTIN_STYLES } from '@core/prompts/styles'
 import { ModelFactory } from '@core/providers/factory'
@@ -193,6 +194,20 @@ export function registerIpc(d: IpcDeps): void {
     if (d.settings.get().projectId === id) d.broadcastSettings(d.settings.set({ projectId: 'global' }))
     return d.store.projects()
   })
+  // a project's folder, read-only: the same capped listing and fenced read the Claude workspace view uses
+  const projectRoot = (id: string): string | undefined => d.store.projects().find((p) => p.id === id)?.path
+  h(IPC.projectsFiles, (_e, id: string) => {
+    const root = projectRoot(id)
+    return root ? listWorkspace(root) : []
+  })
+  h(IPC.projectsRead, (_e, id: string, rel: string) => {
+    const root = projectRoot(id)
+    return root ? readWorkspaceFile(root, rel) : { error: 'This project has no folder.' }
+  })
+  h(IPC.projectsNotes, (_e, id: string) => d.store.notes(id))
+  h(IPC.projectsNoteAdd, (_e, id: string, text: string) => (text?.trim() ? d.store.addNote(id, text, 'user') : undefined))
+  h(IPC.projectsNoteUpdate, (_e, noteId: number, text: string) => (text?.trim() ? d.store.updateNote(noteId, text) : undefined))
+  h(IPC.projectsNoteDelete, (_e, noteId: number) => d.store.deleteNote(noteId))
 
   h(IPC.sessionsList, () => d.store.sessions())
   h(IPC.sessionsNew, () => d.agent.newSession())

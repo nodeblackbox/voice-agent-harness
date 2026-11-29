@@ -84,7 +84,11 @@ export function toolLabel(toolName: string): string {
       linear_get_issue: 'Reading an issue',
       linear_create_issue: 'Creating an issue',
       linear_update_issue: 'Updating an issue',
-      linear_comment: 'Commenting on an issue'
+      linear_comment: 'Commenting on an issue',
+      project_list: 'Listing projects',
+      project_add: 'Adding a project',
+      project_open: 'Opening the project',
+      project_notes: 'Project notes'
     }[toolName] ?? toolName
   )
 }

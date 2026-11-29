@@ -100,6 +100,10 @@ interface Store {
   /** Microphone mute: voice mode stays on but the ears receive silence. */
   micMuted: boolean
   memoryVersion: number
+  /** Bumped when a project or its notes changed outside the Projects view (by voice), so open panels reload. */
+  projectsVersion: number
+  /** The project the Projects view shows in detail (files, notes, sessions). */
+  projectFocus: string | null
   mcpVersion: number
   /** Bumped when the playbooks folder changes; the Playbooks view re-reads on it. */
   playbooksVersion: number
@@ -125,6 +129,9 @@ interface Store {
   reloadStyles(): Promise<void>
   reloadSkills(): Promise<void>
   openPlaybook(id: string | null): void
+  setProjectFocus(id: string | null): void
+  /** Go to the Projects view with this project in detail. */
+  openProject(id: string): void
   reloadProjects(): Promise<void>
   reloadSessions(): Promise<void>
   reloadKeys(): Promise<void>
@@ -175,6 +182,8 @@ export const useStore = create<Store>((set, get) => ({
   muted: readBool(MUTED_KEY, false),
   micMuted: false,
   memoryVersion: 0,
+  projectsVersion: 0,
+  projectFocus: null,
   mcpVersion: 0,
   playbooksVersion: 0,
   runbooksVersion: 0,
@@ -264,6 +273,15 @@ export const useStore = create<Store>((set, get) => ({
         case 'memory-changed':
           set({ memoryVersion: get().memoryVersion + 1 })
           void get().reloadContext()
+          break
+        case 'projects-changed':
+          set({ projectsVersion: get().projectsVersion + 1 })
+          void get().reloadProjects()
+          break
+        case 'open-project':
+          set({ projectsVersion: get().projectsVersion + 1 })
+          // the project may be new: have the list before the view looks for it
+          void get().reloadProjects().then(() => get().openProject(e.id))
           break
         case 'sessions-changed':
           void get().reloadSessions()
@@ -384,6 +402,12 @@ export const useStore = create<Store>((set, get) => ({
   },
   openPlaybook(id) {
     set({ playbookFocus: id, view: 'playbooks' })
+  },
+  setProjectFocus(id) {
+    set({ projectFocus: id })
+  },
+  openProject(id) {
+    set({ projectFocus: id, view: 'projects' })
   },
   async reloadSkills() {
     try {

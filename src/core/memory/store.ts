@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite'
-import type { ChatMessage, MemoryEntry, MemoryHistoryEntry, MemoryKind, MemoryScope, MemorySnapshot, Project, Session } from '@shared/types'
+import type { ChatMessage, MemoryEntry, MemoryHistoryEntry, MemoryKind, MemoryScope, MemorySnapshot, Project, ProjectNote, Session } from '@shared/types'
 import { DEFAULT_TUNING } from '@shared/tuning'
 
 export const GLOBAL_SCOPE = 'global'
@@ -9,6 +9,10 @@ CREATE TABLE IF NOT EXISTS scopes(
   id TEXT PRIMARY KEY, name TEXT NOT NULL, created_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS projects(
   id TEXT PRIMARY KEY, name TEXT NOT NULL, path TEXT, default_style_id TEXT, created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS project_notes(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, project_id TEXT NOT NULL, text TEXT NOT NULL, source TEXT NOT NULL,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS project_notes_project ON project_notes(project_id, created_at);
 CREATE TABLE IF NOT EXISTS entries(
   id INTEGER PRIMARY KEY AUTOINCREMENT, scope_id TEXT NOT NULL, kind TEXT NOT NULL,
   key TEXT NOT NULL, value TEXT NOT NULL, tags TEXT NOT NULL DEFAULT '', source TEXT NOT NULL,
@@ -53,6 +57,17 @@ type EntryRow = {
   created_at: number
   updated_at: number
 }
+
+type NoteRow = { id: number; project_id: string; text: string; source: string; created_at: number; updated_at: number }
+
+const toNote = (r: NoteRow): ProjectNote => ({
+  id: r.id,
+  projectId: r.project_id,
+  text: r.text,
+  source: r.source === 'agent' ? 'agent' : 'user',
+  createdAt: r.created_at,
+  updatedAt: r.updated_at
+})
 
 const STOPWORDS = new Set(
   'a an the and or but if then so of to in on at for with by from as is are was were be been it this that these those i you we they he she my your our their me us them what when where which who how why do does did can could would should will just like about into over under up down out not no yes'.split(' ')
@@ -139,6 +154,29 @@ export class MemoryStore {
     this.db.prepare('DELETE FROM projects WHERE id = ?').run(id)
     this.db.prepare('DELETE FROM entries WHERE scope_id = ?').run(id)
     this.db.prepare('DELETE FROM scopes WHERE id = ?').run(id)
+    this.db.prepare('DELETE FROM project_notes WHERE project_id = ?').run(id)
+  }
+
+  // ---- project notes: free text kept with a project, separate from memory entries ----------
+  notes(projectId: string): ProjectNote[] {
+    const rows = this.db.prepare('SELECT * FROM project_notes WHERE project_id = ? ORDER BY created_at, id').all(projectId) as NoteRow[]
+    return rows.map(toNote)
+  }
+
+  addNote(projectId: string, text: string, source: ProjectNote['source']): ProjectNote {
+    const now = Date.now()
+    const r = this.db.prepare('INSERT INTO project_notes(project_id, text, source, created_at, updated_at) VALUES (?, ?, ?, ?, ?)').run(projectId, text.trim(), source, now, now)
+    return toNote(this.db.prepare('SELECT * FROM project_notes WHERE id = ?').get(Number(r.lastInsertRowid)) as NoteRow)
+  }
+
+  updateNote(id: number, text: string): ProjectNote | undefined {
+    this.db.prepare('UPDATE project_notes SET text = ?, updated_at = ? WHERE id = ?').run(text.trim(), Date.now(), id)
+    const row = this.db.prepare('SELECT * FROM project_notes WHERE id = ?').get(id) as NoteRow | undefined
+    return row ? toNote(row) : undefined
+  }
+
+  deleteNote(id: number): boolean {
+    return Number(this.db.prepare('DELETE FROM project_notes WHERE id = ?').run(id).changes) > 0
   }
 
   // ---- entries ----------------------------------------------------------------------------

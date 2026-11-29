@@ -96,7 +96,13 @@ const api: VoiceAgentApi = {
   projects: {
     list: () => invoke(IPC.projectsList),
     save: (project) => invoke(IPC.projectsSave, project),
-    delete: (id) => invoke(IPC.projectsDelete, id)
+    delete: (id) => invoke(IPC.projectsDelete, id),
+    files: (id) => invoke(IPC.projectsFiles, id),
+    read: (id, rel) => invoke(IPC.projectsRead, id, rel),
+    notes: (id) => invoke(IPC.projectsNotes, id),
+    addNote: (id, text) => invoke(IPC.projectsNoteAdd, id, text),
+    updateNote: (noteId, text) => invoke(IPC.projectsNoteUpdate, noteId, text),
+    deleteNote: (noteId) => invoke(IPC.projectsNoteDelete, noteId)
   },
   sessions: {
     list: () => invoke(IPC.sessionsList),

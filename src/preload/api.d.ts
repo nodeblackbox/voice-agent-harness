@@ -27,6 +27,7 @@ import type {
   MemoryEntry,
   MemoryHistoryEntry,
   MemoryScope,
+  ProjectNote,
   ModelInfo,
   Project,
   PromptStyle,
@@ -159,6 +160,13 @@ export interface VoiceAgentApi {
     list(): Promise<Project[]>
     save(project: Project): Promise<Project[]>
     delete(id: string): Promise<Project[]>
+    /** The project's folder listing (capped, read-only); empty when it has no folder. */
+    files(id: string): Promise<CcFile[]>
+    read(id: string, rel: string): Promise<CcFileContent | { error: string }>
+    notes(id: string): Promise<ProjectNote[]>
+    addNote(id: string, text: string): Promise<ProjectNote | undefined>
+    updateNote(noteId: number, text: string): Promise<ProjectNote | undefined>
+    deleteNote(noteId: number): Promise<boolean>
   }
   sessions: {
     list(): Promise<Session[]>

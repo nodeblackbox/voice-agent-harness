@@ -453,6 +453,16 @@ export interface Project {
   createdAt: number
 }
 
+/** Free text kept with a project: what the user or Ava wants remembered about that project's work. */
+export interface ProjectNote {
+  id: number
+  projectId: string
+  text: string
+  source: 'user' | 'agent'
+  createdAt: number
+  updatedAt: number
+}
+
 export interface PendingMemorySave {
   id: string
   key: string
@@ -760,6 +770,10 @@ export type AgentEvent =
   | { type: 'cue'; on: boolean }
   | { type: 'memory-confirm'; pending: PendingMemorySave | null }
   | { type: 'memory-changed' }
+  /** A project (or its notes) was added or changed outside the Projects view, e.g. by voice. */
+  | { type: 'projects-changed' }
+  /** Show this project in the Projects view. */
+  | { type: 'open-project'; id: string }
   | { type: 'sessions-changed' }
   | { type: 'settings-changed'; settings: Settings }
   | { type: 'toast'; toast: Toast }
