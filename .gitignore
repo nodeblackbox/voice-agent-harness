@@ -47,3 +47,6 @@ openrouter_models.json
 .playwright-mcp/
 # Claude Code's local state and settings
 .claude/
+
+# personal notes and backlogs (mention other projects); never pushed
+notes/
