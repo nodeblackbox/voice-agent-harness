@@ -432,14 +432,15 @@ class Guard:
 
     - the ears hold more than `ear_mb` of VRAM, or the card is over `card_pct` full, for `ear_s` seconds:
       end the ears' process tree (the app restarts them, which frees the memory);
-    - the app's main process uses over `main_pct` of a core for `main_s` seconds in a row: end the whole
+    - the app's main process uses over `main_pct` of a core in `main_s` of the last 60 seconds: end the whole
       app (electron main and everything under it), so a stuck app never takes the PC with it.
     Every action goes into the sample line (`guard`) and is printed."""
 
     def __init__(self, ear_mb: int, card_pct: float, ear_s: int, main_pct: float, main_s: int) -> None:
         self.ear_mb, self.card_pct, self.ear_s, self.main_pct, self.main_s = ear_mb, card_pct, ear_s, main_pct, main_s
         self.ear_over = 0
-        self.main_over: dict[int, int] = {}
+        # the last 60 s of "main over the limit" per app, so a short dip does not restart the count
+        self.main_over: dict[int, list[bool]] = {}
 
     @staticmethod
     def _kill_tree(pid: int) -> None:
@@ -463,12 +464,13 @@ class Guard:
         for r in rows:
             if r.get("label") != "electron-main":
                 continue
-            n = self.main_over.get(r["pid"], 0) + 1 if r.get("cpu", 0) > self.main_pct else 0
-            self.main_over[r["pid"]] = n
-            if n >= self.main_s:
+            hist = self.main_over.setdefault(r["pid"], [])
+            hist.append(r.get("cpu", 0) > self.main_pct)
+            del hist[:-60]
+            if sum(hist) >= self.main_s:
                 self._kill_tree(r["pid"])
-                acts.append(f"ended the app (electron main pid {r['pid']}): {self.main_s} s at over {self.main_pct:.0f}% of a core")
-                self.main_over[r["pid"]] = 0
+                acts.append(f"ended the app (electron main pid {r['pid']}): {sum(hist)} of the last {len(hist)} s at over {self.main_pct:.0f}% of a core")
+                hist.clear()
         for a in acts:
             print(f"freezelog guard: {a}", flush=True)
         return acts

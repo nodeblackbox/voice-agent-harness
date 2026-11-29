@@ -19,6 +19,8 @@ export interface PerfWatchOptions {
   metrics?: () => ProcessMetric[]
   /** Called every second with that second's worst main-loop delay (the stall profiler hooks in here). */
   onSecond?: (maxMs: number) => void
+  /** Extra fields for each perf.tick (e.g. whether Chromium's accessibility mode is on). */
+  extra?: () => Record<string, unknown>
   /** Test seams. */
   histogram?: () => Pick<IntervalHistogram, 'enable' | 'disable' | 'reset' | 'max' | 'percentile'>
   setInterval?: (fn: () => void, ms: number) => unknown
@@ -54,7 +56,13 @@ export function startPerfWatch(opts: PerfWatchOptions): () => void {
       } catch {
         procs = undefined
       }
-      opts.trace('perf.tick', { mainLagMaxMs: worst, mainLagP99Ms: p99, ...(procs ? { procs } : {}) })
+      let extra: Record<string, unknown> = {}
+      try {
+        extra = opts.extra?.() ?? {}
+      } catch {
+        extra = {}
+      }
+      opts.trace('perf.tick', { mainLagMaxMs: worst, mainLagP99Ms: p99, ...extra, ...(procs ? { procs } : {}) })
       worst = 0
       p99 = 0
     }

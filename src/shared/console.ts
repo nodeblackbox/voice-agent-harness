@@ -316,6 +316,8 @@ export function describe(e: ConsoleEntry): ConsoleRow {
       return row('The window stopped responding', str(d.proc), 'bad')
     case 'perf.responsive':
       return row('The window is responding again', str(d.proc), 'good')
+    case 'perf.accessibility':
+      return row(d.on ? 'Accessibility mode is on (another program is reading this window)' : 'Accessibility mode is off', d.atStart ? 'at start' : '', d.on ? 'warn' : 'dim')
     case 'perf.tick':
       return row('Performance sample', join(`main loop worst ${ms(d.mainLagMaxMs)}`, Array.isArray(d.procs) ? `${d.procs.length} processes` : ''), 'dim', { noisy: true })
     case 'explore.start':

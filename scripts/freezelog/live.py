@@ -98,6 +98,8 @@ def main() -> None:
                 ev = e.get("ev", "")
                 if ev == "turn.context":
                     ctx_tokens = e.get("estimateTokens")
+                elif ev == "perf.accessibility":
+                    say(f"{e['t'][11:19]} ACCESSIBILITY {'ON: another program is reading the app window (UI Automation)' if e.get('on') else 'off'}")
                 elif ev == "perf.stall":
                     stalls.append(e.get("ms", 0))
                     if e.get("ms", 0) >= 1000:

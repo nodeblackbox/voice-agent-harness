@@ -40,6 +40,7 @@ import { usesJev } from '@core/playbooks/schema'
 import { DiagramService } from './services/diagrams'
 import { startPerfWatch } from './services/perfWatch'
 import { startStallProfiler } from './services/stallProfiler'
+import { startChromeTrace } from './services/chromeTrace'
 import { logDir } from './services/log'
 import { firstRunRoots } from '@core/explore/roots'
 import { setupTraining } from './training'
@@ -607,12 +608,20 @@ ${fetchedList.text}`
   })
   // freeze diagnosis (docs/DEBUGGING.md "Whole-PC freezes"): main-loop stalls always, per-process ticks with VA_PERF=1
   const stallProfiler = process.env.VA_PERF ? startStallProfiler(join(logDir(), 'perf'), (m) => log('perf', m)) : null
+  const chromeTrace = process.env.VA_PERF ? startChromeTrace(join(logDir(), 'perf'), (m) => log('perf', m)) : null
   startPerfWatch({
     trace: (ev, data) => trace({ ev, sid: agent.currentSessionId, ...data }),
     tick: !!process.env.VA_PERF,
-    onSecond: stallProfiler?.onSecond,
-    metrics: () => app.getAppMetrics().map((m) => ({ type: m.type, pid: m.pid, cpu: Math.round(m.cpu.percentCPUUsage), memMB: Math.round(m.memory.privateBytes ?? m.memory.workingSetSize) >> 10 }))
+    onSecond: (ms) => {
+      stallProfiler?.onSecond(ms)
+      chromeTrace?.onSecond(ms)
+    },
+    metrics: () => app.getAppMetrics().map((m) => ({ type: m.type, pid: m.pid, cpu: Math.round(m.cpu.percentCPUUsage), memMB: Math.round(m.memory.privateBytes ?? m.memory.workingSetSize) >> 10 })),
+    extra: () => ({ a11y: app.isAccessibilitySupportEnabled() })
   })
+  // another program reading the window through UI Automation (screen reader, dictation, automation tool) turns this on
+  app.on('accessibility-support-changed', (_e, on) => trace({ ev: 'perf.accessibility', sid: agent.currentSessionId, on }))
+  trace({ ev: 'perf.accessibility', sid: agent.currentSessionId, on: app.isAccessibilitySupportEnabled(), atStart: true })
   win.webContents.on('unresponsive', () => trace({ ev: 'perf.unresponsive', sid: agent.currentSessionId, proc: 'renderer' }))
   win.webContents.on('responsive', () => trace({ ev: 'perf.responsive', sid: agent.currentSessionId, proc: 'renderer' }))
 
