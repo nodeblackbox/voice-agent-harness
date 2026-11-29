@@ -186,6 +186,12 @@ app's own trace and Windows' driver/hardware events.
   ONNX Runtime's CUDA provider keeps GPU memory per calling thread, and every partial ran on a fresh thread,
   so the ears grew ~1 GB every few turns to 20 GB and the full card made the desktop stutter. `OneThread` in
   `sidecar/ear/asr.py` now runs every decode on one thread; anything new that calls the model must go through it.
+- The app's main process at ~100% of a core while the CPU profile says `(idle)`: the work is in Chromium's C++.
+  The guard's native stacks (`stacks-main-*.txt`) name it. Seen 2026-11-29 after a Claude Code session finished:
+  `NotifyWinEvent <- BrowserAccessibilityManagerWin::FireWinAccessibilityEvent <- SendLocationChangeEvents`. Once
+  any program listens through UI Automation, Chromium sends a Windows-wide event per element that moves, and
+  Windows makes every listener take it, so the whole desktop stutters. Accessibility is now off unless
+  `VA_ACCESSIBILITY=1`; `perf.accessibility` only reports Chromium's *complete* mode, so it said `false` throughout.
 - `renderer:playback seq N scheduled … ms after it arrived` now says why: `queued behind the Windows voice`
   (it waited while the fallback voice spoke, e.g. while Kokoro loaded), `decoding was slow`, or `the UI thread is
   busy`. Only the last one is a starved renderer.

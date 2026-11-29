@@ -41,6 +41,7 @@ import { DiagramService } from './services/diagrams'
 import { startPerfWatch } from './services/perfWatch'
 import { startStallProfiler } from './services/stallProfiler'
 import { startChromeTrace } from './services/chromeTrace'
+import { accessibilitySwitches } from './services/accessibility'
 import { logDir } from './services/log'
 import { firstRunRoots } from '@core/explore/roots'
 import { setupTraining } from './training'
@@ -59,6 +60,8 @@ if (isDev && process.env.VA_USER_DATA) {
 // Live preview of Claude Code workspaces (served read-only by ClaudeService.serve)
 protocol.registerSchemesAsPrivileged([{ scheme: 'ccws', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }])
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required')
+// accessibility off unless VA_ACCESSIBILITY=1: its Windows-wide events froze the whole desktop (services/accessibility.ts)
+for (const s of accessibilitySwitches(process.env)) app.commandLine.appendSwitch(s)
 
 let win: BrowserWindow | null = null
 

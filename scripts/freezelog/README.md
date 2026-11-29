@@ -26,6 +26,14 @@ When the app's main process stays pinned for 15 of 60 s, the guard also captures
 with `cdb` (Debugging Tools for Windows; `stacks.py`, no admin needed) to `stacks-main-<pid>-<time>.txt` in the
 run folder: the frames below the JavaScript that the CPU profile cannot see.
 
+## What it found (2026-11-29)
+
+1. The ears grew ~1 GB of VRAM every few turns until the card was full (every partial decode ran on a new
+   thread, and the GPU runtime keeps memory per thread). Fixed: `OneThread` in `sidecar/ear/asr.py`.
+2. The app's main thread spun in Chromium's accessibility code, sending a Windows-wide `NotifyWinEvent` for
+   every element that moved (native stacks from `stacks.py`). Fixed: accessibility is off unless
+   `VA_ACCESSIBILITY=1` (`src/main/services/accessibility.ts`).
+
 ## What one line holds
 
 `t`, `dtMs`/`lateMs` (the sampler woke late = the machine stalled), `probe.frameGapMs` (longest gap between
