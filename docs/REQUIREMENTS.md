@@ -228,6 +228,16 @@ this is the "why" and the bar each part has to meet.
 - More than a handful at once: the limit is on sessions that are open (idle, working, waiting), not on
   the length of the list, and it is a setting (Claude Code view, 1-24, default 8).
 
+## Linear board
+
+- A Linear view in the rail: one column per workflow state (ordered by state type), cards with priority,
+  labels, estimate, due date and project. Drag a card to move it, click it for status, priority,
+  description, linked issues and comments, and add an issue to any column.
+- Uses the GraphQL API with LINEAR_API_KEY from .env; the key stays in the main process. Refreshes every
+  minute while open (Linear allows 2,500 requests an hour).
+- Later: voice tools over the same client, and possibly Linear's MCP server for the voice model (its
+  60 tools cost about 34K tokens a request, so a curated subset or our own tools).
+
 ## Working style
 
 - Plans are executed without check-ins once agreed; commit and push at each phase boundary.

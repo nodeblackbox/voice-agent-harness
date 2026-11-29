@@ -32,7 +32,7 @@ import { applyTheme } from '../lib/theme-mode'
 import { single } from '../lib/single'
 import { startConsole } from './console'
 
-export type View = 'chat' | 'claude' | 'prompts' | 'skills' | 'playbooks' | 'memory' | 'projects' | 'console' | 'diagnostics' | 'settings'
+export type View = 'chat' | 'claude' | 'prompts' | 'skills' | 'playbooks' | 'memory' | 'projects' | 'linear' | 'console' | 'diagnostics' | 'settings'
 /** What the chat's right-hand panel shows. */
 export type RightTab = 'glance' | 'console'
 

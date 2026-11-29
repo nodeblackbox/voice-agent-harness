@@ -1,5 +1,6 @@
 import type { DiagramCheck, DiagramDoc, DiagramSummary } from '@shared/diagram'
 import type { ConsoleEntry } from '@shared/console'
+import type { LinearBoard, LinearIssueCreate, LinearIssueDetail, LinearIssuePatch } from '@shared/linear'
 import type { CcAccount, CcAnswer, CcEvent, CcExternal, CcFile, CcFileContent, CcFileSaved, CcMode, CcResult, CcSession } from '@shared/claude'
 import type {
   KeyName,
@@ -108,6 +109,16 @@ export interface VoiceAgentApi {
     save(skill: Skill): Promise<Skill[]>
     delete(id: string): Promise<Skill[]>
     generate(brief: string): Promise<{ name: string; trigger: string; procedure: string }>
+  }
+  linear: {
+    /** One team's board (states + issues); the first team when none is given. Rejects without LINEAR_API_KEY. */
+    board(teamId?: string): Promise<LinearBoard>
+    issue(id: string): Promise<LinearIssueDetail>
+    update(id: string, patch: LinearIssuePatch): Promise<void>
+    create(input: LinearIssueCreate): Promise<{ id: string; identifier: string }>
+    comment(id: string, body: string): Promise<void>
+    /** Opens a linear.app link in the browser. */
+    open(url: string): Promise<void>
   }
   playbooks: {
     list(): Promise<PlaybooksState>

@@ -33,6 +33,7 @@ import { RunbookRunStore } from './services/runbookRuns'
 import { changedFiles } from './services/gitStatus'
 import { PlaybookLabels, PlaybookReview } from './services/playbookReview'
 import { JevClient } from '@core/jev/client'
+import { LinearClient } from '@core/linear/client'
 import { testPlaybook } from '@core/playbooks/test-run'
 import { usesJev } from '@core/playbooks/schema'
 import { DiagramService } from './services/diagrams'
@@ -354,6 +355,8 @@ ${fetchedList.text}`
   // reviews of playbook triggers: the user's marks, and Jev or the model as the judge (set up below, once Jev exists)
   const playbookLabels = new PlaybookLabels(join(userData, 'playbook-labels.json'))
   // Jev, the playbooks' decision model: TypeSafe's API, or another server speaking it (JEV_BASE_URL, e.g. a local jevos)
+  // Linear board (GraphQL, personal key from .env; never sent to the renderer)
+  const linear = new LinearClient({ key: () => settings.envVar('LINEAR_API_KEY') })
   const jev = new JevClient({ key: () => settings.keysFor('typesafe')[0], baseUrl: () => settings.envVar('JEV_BASE_URL') ?? '', model: () => settings.envVar('JEV_MODEL') ?? '' })
   const review = new PlaybookReview({
     settings: () => settings.get(),
@@ -564,6 +567,7 @@ ${fetchedList.text}`
     playbooks,
     review,
     jev,
+    linear,
     services,
     edgeRoute,
     kokoro,

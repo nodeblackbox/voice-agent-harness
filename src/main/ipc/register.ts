@@ -21,6 +21,8 @@ import type { PlaybookService } from '../services/playbooks'
 import type { PlaybookReview } from '../services/playbookReview'
 import { testPlaybook } from '@core/playbooks/test-run'
 import type { JevClient } from '@core/jev/client'
+import type { LinearClient } from '@core/linear/client'
+import type { LinearIssueCreate, LinearIssuePatch } from '@shared/linear'
 import type { DiagramCheck } from '@shared/diagram'
 import { CC_MODES, type CcAnswer, type CcMode } from '@shared/claude'
 import { consoleHistory, log, logAt } from '../services/log'
@@ -41,6 +43,7 @@ export interface IpcDeps {
   playbooks: PlaybookService
   review: PlaybookReview
   jev: JevClient
+  linear: LinearClient
   services: () => ServiceStatus[]
   edgeRoute: EdgeRouteService
   kokoro: { start(opts?: { force?: boolean }): Promise<boolean> }
@@ -237,6 +240,15 @@ export function registerIpc(d: IpcDeps): void {
   h(IPC.claudeExternalEvents, (_e, sessionId: string, cwd?: string) => d.claude.manager.externalEvents(sessionId, cwd))
   h(IPC.claudeAttach, (_e, x: { sessionId: string; title: string; cwd: string }) => d.claude.manager.attach(x))
   h(IPC.claudeOpen, (_e, id: string, rel: string, how: 'default' | 'reveal' | 'code') => d.claude.open(id, rel, how))
+  // Linear board: the key stays in main; the renderer only sees board data
+  h(IPC.linearBoard, (_e, teamId?: string) => d.linear.board(typeof teamId === 'string' ? teamId : undefined))
+  h(IPC.linearIssue, (_e, id: string) => d.linear.issue(String(id)))
+  h(IPC.linearUpdate, (_e, id: string, patch: LinearIssuePatch) => d.linear.update(String(id), patch ?? {}))
+  h(IPC.linearCreate, (_e, input: LinearIssueCreate) => d.linear.create(input))
+  h(IPC.linearComment, (_e, id: string, body: string) => d.linear.comment(String(id), String(body ?? '')))
+  h(IPC.linearOpen, async (_e, url: string) => {
+    if (String(url).startsWith('https://linear.app/')) await shell.openExternal(String(url))
+  })
   h(IPC.mcpStatus, () => d.mcp.statuses())
   h(IPC.mcpReload, () => d.mcp.reload())
   h(IPC.mcpConfig, () => d.mcp.config())

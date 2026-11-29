@@ -72,6 +72,14 @@ const api: VoiceAgentApi = {
     label: (id, messageId, label) => invoke(IPC.playbooksLabel, id, messageId, label),
     suggest: (id, text) => invoke(IPC.playbooksSuggest, id, text)
   },
+  linear: {
+    board: (teamId) => invoke(IPC.linearBoard, teamId),
+    issue: (id) => invoke(IPC.linearIssue, id),
+    update: (id, patch) => invoke(IPC.linearUpdate, id, patch),
+    create: (input) => invoke(IPC.linearCreate, input),
+    comment: (id, body) => invoke(IPC.linearComment, id, body),
+    open: (url) => invoke(IPC.linearOpen, url)
+  },
   runbooks: {
     runs: () => invoke(IPC.runbooksRuns),
     cancel: (runId) => invoke(IPC.runbooksCancel, runId)
