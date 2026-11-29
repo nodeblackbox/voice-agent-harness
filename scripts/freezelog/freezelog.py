@@ -427,6 +427,53 @@ def perf_info() -> dict:
 
 # ---------------------------------------------------------------- main loop
 
+class Guard:
+    """--guard: a safety net that acts from outside the app, so it works while the app is stuck.
+
+    - the ears hold more than `ear_mb` of VRAM, or the card is over `card_pct` full, for `ear_s` seconds:
+      end the ears' process tree (the app restarts them, which frees the memory);
+    - the app's main process uses over `main_pct` of a core for `main_s` seconds in a row: end the whole
+      app (electron main and everything under it), so a stuck app never takes the PC with it.
+    Every action goes into the sample line (`guard`) and is printed."""
+
+    def __init__(self, ear_mb: int, card_pct: float, ear_s: int, main_pct: float, main_s: int) -> None:
+        self.ear_mb, self.card_pct, self.ear_s, self.main_pct, self.main_s = ear_mb, card_pct, ear_s, main_pct, main_s
+        self.ear_over = 0
+        self.main_over: dict[int, int] = {}
+
+    @staticmethod
+    def _kill_tree(pid: int) -> None:
+        subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+    def check(self, rows: list[dict], nvs: list[dict]) -> list[str]:
+        acts: list[str] = []
+        ears = [r for r in rows if r.get("label") == "ear"]
+        ear_vram = sum(r.get("gpuMemMB", 0) for r in ears)
+        nv = nvs[0] if nvs else {}
+        card = 100 * nv.get("vramUsedMB", 0) / nv["vramTotalMB"] if nv.get("vramTotalMB") else 0
+        if ears and (ear_vram > self.ear_mb or card > self.card_pct):
+            self.ear_over += 1
+            if self.ear_over >= self.ear_s:
+                for r in ears:
+                    self._kill_tree(r["pid"])
+                acts.append(f"ended the ears (pids {[r['pid'] for r in ears]}): ears VRAM {ear_vram} MB, card {card:.0f}% full")
+                self.ear_over = 0
+        else:
+            self.ear_over = 0
+        for r in rows:
+            if r.get("label") != "electron-main":
+                continue
+            n = self.main_over.get(r["pid"], 0) + 1 if r.get("cpu", 0) > self.main_pct else 0
+            self.main_over[r["pid"]] = n
+            if n >= self.main_s:
+                self._kill_tree(r["pid"])
+                acts.append(f"ended the app (electron main pid {r['pid']}): {self.main_s} s at over {self.main_pct:.0f}% of a core")
+                self.main_over[r["pid"]] = 0
+        for a in acts:
+            print(f"freezelog guard: {a}", flush=True)
+        return acts
+
+
 def top(rows: list[dict], key: str, n: int) -> list[dict]:
     return [{k: r[k] for k in ("pid", "name", key) if k in r} | ({"label": r["label"]} if r.get("label") else {})
             for r in sorted(rows, key=lambda r: -r.get(key, 0))[:n] if r.get(key, 0) > 0]
@@ -438,6 +485,12 @@ def main() -> None:
     ap.add_argument("--interval", type=float, default=1.0)
     ap.add_argument("--top", type=int, default=5)
     ap.add_argument("--duration", type=float, default=0, help="stop after this many seconds (0 = until Ctrl+C or a STOP file)")
+    ap.add_argument("--guard", action="store_true", help="end the ears / the app when they hold the PC hostage (see Guard)")
+    ap.add_argument("--guard-ear-mb", type=int, default=8000)
+    ap.add_argument("--guard-card-pct", type=float, default=97)
+    ap.add_argument("--guard-ear-s", type=int, default=5)
+    ap.add_argument("--guard-main-pct", type=float, default=85)
+    ap.add_argument("--guard-main-s", type=int, default=45)
     ap.add_argument("--probe", action="store_true", help=argparse.SUPPRESS)
     a = ap.parse_args()
     if a.probe:
@@ -464,12 +517,14 @@ def main() -> None:
     nv = Nvml()
     probe = Probe()
     procs = Procs()
+    guard = Guard(a.guard_ear_mb, a.guard_card_pct, a.guard_ear_s, a.guard_main_pct, a.guard_main_s) if a.guard else None
     psutil.cpu_percent(percpu=True)
     psutil.cpu_times_percent()
     procs.sample(1.0)
 
     meta = {"start": iso(), "pid": os.getpid(), "interval": a.interval, "cpus": psutil.cpu_count(), "cores": psutil.cpu_count(logical=False),
-            "python": sys.version.split()[0], "nvml": nv.info(), "pdh": sorted(pdh.counters) if pdh else [], "out": out}
+            "python": sys.version.split()[0], "nvml": nv.info(), "pdh": sorted(pdh.counters) if pdh else [], "out": out,
+            "guard": vars(guard) if guard else None}
     with open(os.path.join(out, "meta.json"), "w", encoding="utf-8") as f:
         json.dump(meta, f, indent=1)
     print(f"freezelog: writing {os.path.join(out, 'samples.jsonl')} every {a.interval:g}s. Ctrl+C (or create {stop_file}) to stop.", flush=True)
@@ -526,6 +581,10 @@ def main() -> None:
                 "top": {"cpu": top(rows, "cpu", a.top), "mem": top(rows, "privMB", a.top), "io": top(rows, "ioKBps", a.top), "gpu": top(rows, "gpu", a.top),
                         "vram": top(rows, "gpuMemMB", a.top), "hardFaults": top(rows, "hardFaults", a.top)},
             }
+            if guard:
+                acts = guard.check(rows, nvs)
+                if acts:
+                    rec["guard"] = acts
             rec["selfMs"] = round((time.perf_counter() - t_work) * 1000)
             samples.write(json.dumps(rec, separators=(",", ":")) + "\n")
             samples.flush()

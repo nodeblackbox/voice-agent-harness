@@ -1,7 +1,9 @@
 # Starts the freeze logger in its own minimised window. Stop it with stop.ps1 (or close the window).
 # Uses the same Python as the ears: -Python, then VA_PYTHON, then the app's Settings > Speech input path,
 # then sidecar\.venv, then python on PATH. It needs psutil (pip install psutil); NVML is optional.
-param([string]$Python = '', [double]$Interval = 1.0)
+# -Guard: end the ears when they hold over 8 GB of VRAM (or the card is full), end the app if its main
+# process stays pinned for 45 s; see Guard in freezelog.py.
+param([string]$Python = '', [double]$Interval = 1.0, [switch]$Guard)
 
 $repo = Resolve-Path (Join-Path $PSScriptRoot '..\..')
 $candidates = @($Python, $env:VA_PYTHON)
@@ -19,6 +21,7 @@ if ($LASTEXITCODE -ne 0) { Write-Error "$py has no psutil: run '$py -m pip insta
 
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $out = Join-Path $repo ".freezelog\$stamp"
-Start-Process -WindowStyle Minimized -FilePath $py -ArgumentList @("`"$(Join-Path $PSScriptRoot 'freezelog.py')`"", '--out', "`"$out`"", '--interval', $Interval) | Out-Null
+Start-Process -WindowStyle Minimized -FilePath $py -ArgumentList (@("`"$(Join-Path $PSScriptRoot 'freezelog.py')`"", '--out', "`"$out`"", '--interval', $Interval) + $(if ($Guard) { @('--guard') } else { @() })) | Out-Null
+if ($Guard) { Write-Host "Guard on: ends the ears above 8 GB of VRAM or a full card, ends the app if its main process stays pinned for 45 s." }
 Write-Host "Freeze logger running (minimised window), writing $out"
 Write-Host "Reproduce the freeze, then run: scripts\freezelog\stop.ps1"
