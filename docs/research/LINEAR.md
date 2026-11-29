@@ -147,3 +147,15 @@ Also exist but not in that list: `list_customer_needs`, and initiative and custo
 
 Official: [GraphQL](https://linear.app/developers/graphql), [rate limiting](https://linear.app/developers/rate-limiting), [filtering](https://linear.app/developers/filtering), [pagination](https://linear.app/developers/pagination), [webhooks](https://linear.app/developers/webhooks), [OAuth 2.0](https://linear.app/developers/oauth-2-0-authentication), [SDK](https://linear.app/developers/sdk), [agents](https://linear.app/developers/agents), [MCP docs](https://linear.app/docs/mcp), [changelog](https://linear.app/changelog), [GitHub org](https://github.com/linear).
 Third-party: [Speakeasy Linear MCP catalog](https://www.speakeasy.com/product/mcp-gateway/catalog/linear) (tool list).
+
+## Board manager bridge (a Claude Code session managing the board)
+
+The Linear key lives only in the app's main process. For a Claude Code session to manage the board anyway, the app runs a small loopback bridge (`src/core/linear/bridge.ts`, started in `main/index.ts`):
+
+- It listens on `127.0.0.1` on a random port and writes `linear-bridge.json` (port, a random per-launch token, pid) into the app's data folder. The token is not the Linear key, and the file is removed when the app quits.
+- Every request needs the token. Requests with an `Origin` header or a foreign `Host` are refused, so a web page cannot reach it.
+- It runs the same tools the voice agent has (find, get, create, update, comment, description, link, merge, labels and project, archive, board overview, full comments), and not `linear_delete_issue`. Archive keeps its two-call guard.
+- `LINEAR_BRIDGE=off` in `.env` turns it off.
+- Client: `node scripts/linear.mjs <tool> '<json args>'` (the `linear_` prefix is optional), for example `node scripts/linear.mjs board_overview`. It needs the app to be running.
+
+New tools for managing a whole board: `linear_board_overview` (counts every open issue by column and priority, how many are untouched for 30 days, the urgent and high ones), `linear_merge_issues` (marks the duplicate, copies its description into the issue to keep, comments on both), and a `stale_days` filter on `linear_find_issues`.

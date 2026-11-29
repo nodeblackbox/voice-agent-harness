@@ -93,6 +93,10 @@ export function describeInput(name: string, input: unknown): string {
     case 'linear_archive_issue':
     case 'linear_delete_issue':
       return typeof i.id === 'string' ? i.id : ''
+    case 'linear_merge_issues':
+      return [i.id, 'into', i.into].filter((x) => typeof x === 'string').join(' ')
+    case 'linear_board_overview':
+      return typeof i.team === 'string' ? i.team : 'open issues'
     case 'linear_link_issues':
       return [i.id, i.relation === 'duplicate' ? 'duplicate of' : 'related to', i.other].filter((x) => typeof x === 'string').join(' ')
     case 'linear_set_labels_project':
@@ -234,11 +238,16 @@ export function describeOutput(name: string, output: unknown): { detail?: string
     case 'linear_comment':
     case 'linear_set_description':
     case 'linear_link_issues':
+    case 'linear_merge_issues':
     case 'linear_set_labels_project':
     case 'linear_archive_issue':
     case 'linear_delete_issue': {
       const r = o as { status?: string; issue?: string; column?: string; priority?: string; error?: string } | undefined
       return { detail: r?.error ?? [r?.status, r?.issue, r?.column, r?.priority].filter(Boolean).join(' · ') }
+    }
+    case 'linear_board_overview': {
+      const r = o as { open?: number | string; error?: string } | undefined
+      return { detail: r?.error ?? `${r?.open ?? 0} open` }
     }
     case 'linear_get_comments': {
       const n = (o as { count?: number })?.count ?? 0

@@ -37,6 +37,8 @@ import { changedFiles } from './services/gitStatus'
 import { PlaybookLabels, PlaybookReview } from './services/playbookReview'
 import { JevClient } from '@core/jev/client'
 import { LinearClient } from '@core/linear/client'
+import { startLinearBridge, type LinearBridge } from '@core/linear/bridge'
+import { linearTools } from '@core/tools/linear'
 import { testPlaybook } from '@core/playbooks/test-run'
 import { usesJev } from '@core/playbooks/schema'
 import { DiagramService } from './services/diagrams'
@@ -367,6 +369,16 @@ ${fetchedList.text}`
   // Jev, the playbooks' decision model: TypeSafe's API, or another server speaking it (JEV_BASE_URL, e.g. a local jevos)
   // Linear board (GraphQL, personal key from .env; never sent to the renderer)
   const linear = new LinearClient({ key: () => settings.envVar('LINEAR_API_KEY') })
+  // A loopback bridge so a Claude Code session can manage the board without the key ever leaving this process
+  // (token file in userData, scripts/linear.mjs is the client). Deleting is not offered; LINEAR_BRIDGE=off turns it off.
+  let linearBridge: LinearBridge | undefined
+  if (settings.envVar('LINEAR_BRIDGE') !== 'off') {
+    const bridgeTools = linearTools(linear, new Map())
+    void startLinearBridge({ tools: bridgeTools, allow: Object.keys(bridgeTools).filter((n) => n !== 'linear_delete_issue'), dir: userData, log: (m) => log('linear', m) }).then(
+      (b) => { linearBridge = b },
+      (e: Error) => logAt('warn', 'linear', `bridge did not start: ${e.message}`)
+    )
+  }
   const jev = new JevClient({ key: () => settings.keysFor('typesafe')[0], baseUrl: () => settings.envVar('JEV_BASE_URL') ?? '', model: () => settings.envVar('JEV_MODEL') ?? '' })
   const review = new PlaybookReview({
     settings: () => settings.get(),
@@ -786,6 +798,7 @@ ${fetchedList.text}`
     searxng.stop()
     void mcp.stop()
     void claude.stop()
+    void linearBridge?.close()
     store.close()
   })
 })

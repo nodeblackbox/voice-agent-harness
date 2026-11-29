@@ -220,3 +220,73 @@ describe('errors', () => {
     expect(out).toEqual({ error: expect.stringContaining('LINEAR_API_KEY') })
   })
 })
+
+describe('linear_merge_issues', () => {
+  const side = (id: string, description: string | null) => ({ id: `u-${id}`, identifier: id, title: `Title ${id}`, description, comments: { nodes: [{ id: 'c' }] } })
+  const answer = (descs: Record<string, string | null>) => (c: Call): unknown => {
+    if (c.query.includes('issueRelationCreate')) return { issueRelationCreate: { success: true } }
+    if (c.query.includes('issueUpdate')) return { issueUpdate: { success: true } }
+    if (c.query.includes('commentCreate')) return { commentCreate: { success: true } }
+    return { issue: side(String(c.variables.id), descs[String(c.variables.id)] ?? null) }
+  }
+
+  it('links the duplicate, copies its description to the kept issue, and comments on both', async () => {
+    const l = linear(answer({ 'EVI-5': 'Steps to repeat it', 'EVI-2': 'Original text' }))
+    const out = await l.run('linear_merge_issues', { id: 'evi 5', into: 'EVI-2' })
+    expect(out).toMatchObject({ status: 'merged', issue: 'EVI-5', into: 'EVI-2', description_copied: true })
+    const link = l.calls.find((c) => c.query.includes('issueRelationCreate'))!
+    expect(link.variables).toEqual({ input: { issueId: 'u-EVI-5', relatedIssueId: 'u-EVI-2', type: 'duplicate' } })
+    const update = l.calls.find((c) => c.query.includes('issueUpdate'))!
+    expect(update.variables).toEqual({ id: 'u-EVI-2', input: { description: 'Original text\n\n---\nMerged from EVI-5 "Title EVI-5":\n\nSteps to repeat it' } })
+    const comments = l.calls.filter((c) => c.query.includes('commentCreate')).map((c) => (c.variables.input as { issueId: string }).issueId)
+    expect(comments).toEqual(['u-EVI-2', 'u-EVI-5'])
+  })
+
+  it('copies nothing when the duplicate has no text or the kept issue already has it', async () => {
+    for (const descs of [{ 'EVI-5': null, 'EVI-2': 'Same' }, { 'EVI-5': 'Same', 'EVI-2': 'Same and more' }]) {
+      const l = linear(answer(descs))
+      expect(await l.run('linear_merge_issues', { id: 'EVI-5', into: 'EVI-2' })).toMatchObject({ status: 'merged', description_copied: false })
+      expect(l.calls.some((c) => c.query.includes('issueUpdate'))).toBe(false)
+    }
+  })
+
+  it('changes nothing when Linear refuses the link, and refuses a merge into itself', async () => {
+    const l = linear((c) => (c.query.includes('issueRelationCreate') ? { issueRelationCreate: { success: false } } : { issue: side(String(c.variables.id), 'x') }))
+    expect((await l.run('linear_merge_issues', { id: 'EVI-5', into: 'EVI-2' })).error).toMatch(/Nothing merged/)
+    expect(l.calls.some((c) => c.query.includes('issueUpdate') || c.query.includes('commentCreate'))).toBe(false)
+    expect((await linear(() => ({})).run('linear_merge_issues', { id: 'EVI-5', into: 'evi 5' })).error).toMatch(/itself/)
+  })
+})
+
+describe('linear_board_overview', () => {
+  const node = (identifier: string, priority: number, state: string, updatedAt: string) => ({ identifier, title: `T ${identifier}`, priority, updatedAt, state: { name: state }, assignee: null, team: { key: 'EVI' } })
+
+  it('counts the open board by column and priority and lists the urgent and high ones first', async () => {
+    const recent = new Date().toISOString()
+    const old = new Date(Date.now() - 90 * 86_400_000).toISOString()
+    const l = linear(() => ({ issues: { nodes: [node('EVI-1', 2, 'Todo', recent), node('EVI-2', 1, 'In Progress', recent), node('EVI-3', 0, 'Todo', old), node('EVI-4', 3, 'Backlog', old)], pageInfo: { hasNextPage: false } } }))
+    const out = await l.run('linear_board_overview', {})
+    expect(out).toMatchObject({ open: 4, by_column: 'Todo 2, In Progress 1, Backlog 1', not_touched_30_days: 2 })
+    expect(String(out.urgent_and_high).split('\n').map((s) => s.split(' | ')[0])).toEqual(['EVI-2', 'EVI-1'])
+    expect(l.calls[0]?.variables.filter).toEqual({ and: [{ state: { type: { nin: ['completed', 'canceled', 'duplicate'] } } }] })
+  })
+
+  it('says so when there is more than one page, and filters by team', async () => {
+    const l = linear(() => ({ issues: { nodes: [], pageInfo: { hasNextPage: true } } }))
+    const out = await l.run('linear_board_overview', { team: 'evi' })
+    expect(out.open).toBe('0+ (more than one page)')
+    expect(out.urgent_and_high).toBe('None.')
+    expect(JSON.stringify(l.calls[0]?.variables.filter)).toContain('eqIgnoreCase')
+  })
+})
+
+describe('linear_find_issues stale_days', () => {
+  it('asks only for issues not updated for that long, and shows when each was last updated', async () => {
+    const l = linear(() => ({ issues: { nodes: [{ identifier: 'EVI-9', title: 'Old', priority: 3, state: { name: 'Todo', type: 'unstarted' }, assignee: null, team: { key: 'EVI' }, dueDate: null, updatedAt: '2026-01-02T10:00:00.000Z' }] } }))
+    const out = await l.run('linear_find_issues', { stale_days: 60 })
+    const and = (l.calls[0]!.variables.filter as { and: Array<Record<string, unknown>> }).and
+    expect(and.some((f) => 'updatedAt' in f)).toBe(true)
+    expect(out.issues).toContain('updated 2026-01-02')
+    expect((await linear(() => ({ issues: { nodes: [{ identifier: 'EVI-9', title: 'x', priority: 3, state: { name: 'Todo', type: 'unstarted' }, assignee: null, team: { key: 'EVI' }, dueDate: null, updatedAt: '2026-01-02T10:00:00.000Z' }] } })).run('linear_find_issues', {})).issues).not.toContain('updated ')
+  })
+})

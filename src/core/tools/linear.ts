@@ -26,11 +26,22 @@ interface FoundIssue {
   assignee: { name: string } | null
   team: { key: string }
   dueDate: string | null
+  updatedAt?: string
 }
 
 const FIND = `query Find($filter: IssueFilter, $first: Int!) {
   issues(filter: $filter, first: $first, orderBy: updatedAt) {
-    nodes { identifier title priority state { name type } assignee { name } team { key } dueDate } } }`
+    nodes { identifier title priority state { name type } assignee { name } team { key } dueDate updatedAt } } }`
+
+/** The whole open board in one query (cheap fields only), for counts: Linear caps a page at 250. */
+const OVERVIEW = `query Overview($filter: IssueFilter, $first: Int!) {
+  issues(filter: $filter, first: $first, orderBy: updatedAt) {
+    nodes { identifier title priority updatedAt state { name } assignee { name } team { key } }
+    pageInfo { hasNextPage } } }`
+const OVERVIEW_PAGE = 250
+const STALE_DAYS = 30
+
+const MERGE_SIDE = `query($id: String!) { issue(id: $id) { id identifier title description comments(first: 1) { nodes { id } } } }`
 
 const TEAMS = `query { teams(first: 20) { nodes { id key name states { nodes { id name type position } } } } }`
 
@@ -65,8 +76,8 @@ export function resolveState(states: TeamStates['states']['nodes'], said: string
   return of[0] ?? null
 }
 
-const line = (i: FoundIssue): string =>
-  [i.identifier, i.title, i.state.name, priorityLabel(i.priority), i.assignee?.name ?? 'unassigned', i.dueDate ? `due ${i.dueDate}` : null].filter(Boolean).join(' | ')
+const line = (i: FoundIssue, withUpdated = false): string =>
+  [i.identifier, i.title, i.state.name, priorityLabel(i.priority), i.assignee?.name ?? 'unassigned', i.dueDate ? `due ${i.dueDate}` : null, withUpdated && i.updatedAt ? `updated ${i.updatedAt.slice(0, 10)}` : null].filter(Boolean).join(' | ')
 
 const errorOf = (e: unknown): { error: string } => ({ error: (e as Error)?.message ?? String(e) })
 
@@ -126,6 +137,7 @@ export function linearTools(client: LinearClient, pending: Map<string, number> =
         mine: z.boolean().optional().describe('Only issues assigned to the user'),
         team: z.string().optional().describe('Team key, e.g. EVI'),
         include_closed: z.boolean().optional().describe('Also include done and canceled issues'),
+        stale_days: z.number().int().min(1).max(3650).optional().describe('Only issues nobody has touched for this many days (for cleaning up); each line then says when it was last updated'),
         limit: z.number().int().min(1).max(25).optional().describe('Default 10')
       }),
       execute: async (a) => {
@@ -142,10 +154,11 @@ export function linearTools(client: LinearClient, pending: Map<string, number> =
           } else if (!a.include_closed) {
             and.push({ state: { type: { nin: ['completed', 'canceled', 'duplicate'] } } })
           }
+          if (a.stale_days) and.push({ updatedAt: { lt: new Date(now() - a.stale_days * 86_400_000).toISOString() } })
           const limit = a.limit ?? 10
           const d = await client.query<{ issues: { nodes: FoundIssue[] } }>(FIND, { filter: and.length ? { and } : undefined, first: limit })
           const found = d.issues.nodes
-          return found.length ? { count: found.length, issues: found.map(line).join('\n') } : { count: 0, issues: 'No matching issues.' }
+          return found.length ? { count: found.length, issues: found.map((i) => line(i, !!a.stale_days)).join('\n') } : { count: 0, issues: 'No matching issues.' }
         } catch (e) {
           return errorOf(e)
         }
@@ -438,6 +451,79 @@ export function linearTools(client: LinearClient, pending: Map<string, number> =
           const d = await client.query<{ issueDelete: { success: boolean } }>(DELETE, { id: i.id })
           if (!d.issueDelete.success) return { error: `Linear did not delete ${i.identifier}.` }
           return { status: 'deleted', issue: i.identifier, note: 'In the trash for 30 days.' }
+        } catch (e) {
+          return errorOf(e)
+        }
+      }
+    }),
+
+    linear_board_overview: tool({
+      description:
+        'The whole open board at a glance: how many open issues there are, how many per column and per priority, how many nobody touched for 30 days, and the urgent and high ones. Use first when asked about the state of the board or how many issues are open; linear_find_issues only returns up to 25.',
+      inputSchema: z.object({ team: z.string().optional().describe('Team key, e.g. EVI; default all teams') }),
+      execute: async ({ team }) => {
+        try {
+          const and: Array<Record<string, unknown>> = [{ state: { type: { nin: ['completed', 'canceled', 'duplicate'] } } }]
+          if (team?.trim()) and.push({ team: { key: { eqIgnoreCase: team.trim() } } })
+          const d = await client.query<{ issues: { nodes: Array<FoundIssue & { updatedAt: string }>; pageInfo: { hasNextPage: boolean } } }>(OVERVIEW, { filter: { and }, first: OVERVIEW_PAGE })
+          const all = d.issues.nodes
+          const tally = (key: (i: FoundIssue) => string): string => {
+            const m = new Map<string, number>()
+            for (const i of all) m.set(key(i), (m.get(key(i)) ?? 0) + 1)
+            return [...m.entries()].sort((x, y) => y[1] - x[1]).map(([k, n]) => `${k} ${n}`).join(', ')
+          }
+          const cutoff = new Date(now() - STALE_DAYS * 86_400_000).toISOString()
+          const top = all
+            .filter((i) => i.priority === 1 || i.priority === 2)
+            .sort((x, y) => x.priority - y.priority || (y.updatedAt ?? '').localeCompare(x.updatedAt ?? ''))
+          return {
+            open: d.issues.pageInfo.hasNextPage ? `${all.length}+ (more than one page)` : all.length,
+            by_column: tally((i) => i.state.name) || 'none',
+            by_priority: tally((i) => priorityLabel(i.priority)) || 'none',
+            not_touched_30_days: all.filter((i) => (i.updatedAt ?? '') < cutoff).length,
+            urgent_and_high: top.length ? top.slice(0, 10).map((i) => line(i, true)).join('\n') : 'None.'
+          }
+        } catch (e) {
+          return errorOf(e)
+        }
+      }
+    }),
+
+    linear_merge_issues: tool({
+      description:
+        'Merge a duplicate Linear issue into the one to keep: marks the duplicate as a duplicate of it (Linear closes it as Duplicate), copies the duplicate\'s description to the end of the kept issue\'s description, and comments on both. Nothing is deleted and the duplicate stays readable. Only after the user agreed which one to keep. For a plain duplicate with nothing worth copying, linear_link_issues is enough.',
+      inputSchema: z.object({
+        id: z.string().describe(`The duplicate, the one that goes away. ${ISSUE_ID}`),
+        into: z.string().describe('The issue to keep. Same id format.')
+      }),
+      execute: async ({ id, into }) => {
+        try {
+          const a = normId(id)
+          const b = normId(into)
+          if (a.toLowerCase() === b.toLowerCase()) return { error: 'An issue cannot be merged into itself.' }
+          type Side = { issue: { id: string; identifier: string; title: string; description: string | null; comments: { nodes: Array<{ id: string }> } } }
+          const [dup, keep] = await Promise.all([client.query<Side>(MERGE_SIDE, { id: a }), client.query<Side>(MERGE_SIDE, { id: b })])
+          const from = dup.issue
+          const to = keep.issue
+          // the link first: if Linear refuses it, nothing else has changed
+          const link = await client.query<{ issueRelationCreate: { success: boolean } }>(LINK, { input: { issueId: from.id, relatedIssueId: to.id, type: 'duplicate' } })
+          if (!link.issueRelationCreate.success) return { error: `Linear did not link ${from.identifier} to ${to.identifier}. Nothing merged.` }
+          const text = (from.description ?? '').trim()
+          const kept = (to.description ?? '').trim()
+          let copied = false
+          if (text && !kept.includes(text)) {
+            await client.update(to.id, { description: `${kept ? `${kept}\n\n---\n` : ''}Merged from ${from.identifier} "${from.title}":\n\n${text}` })
+            copied = true
+          }
+          await client.comment(to.id, `Merged ${from.identifier} "${from.title}" into this issue as a duplicate.${copied ? ' Its description is copied at the end of this one.' : ''}`)
+          await client.comment(from.id, `Duplicate of ${to.identifier}: merged there.`)
+          return {
+            status: 'merged',
+            issue: from.identifier,
+            into: to.identifier,
+            description_copied: copied,
+            note: `Linear moved ${from.identifier} to its Duplicate status${from.comments.nodes.length ? `; its comments stay on ${from.identifier}` : ''}.`
+          }
         } catch (e) {
           return errorOf(e)
         }
