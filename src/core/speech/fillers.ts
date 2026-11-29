@@ -19,6 +19,12 @@ const BY_TOOL: Record<string, string[]> = {
   linear_create_issue: ['Adding that now.', 'Putting it on the board.'],
   linear_update_issue: ['Updating that.', 'Moving it now.'],
   linear_comment: ['Adding the comment.'],
+  linear_get_comments: ['Let me read the thread.'],
+  linear_set_description: ['Editing the description.'],
+  linear_link_issues: ['Linking them up.'],
+  linear_set_labels_project: ['Updating the labels.'],
+  linear_archive_issue: ['One sec.'],
+  linear_delete_issue: ['One sec.'],
   default: ['Hold on.', 'One sec.', 'Let me check.']
 }
 
@@ -85,6 +91,12 @@ export function toolLabel(toolName: string): string {
       linear_create_issue: 'Creating an issue',
       linear_update_issue: 'Updating an issue',
       linear_comment: 'Commenting on an issue',
+      linear_get_comments: 'Reading the comments',
+      linear_set_description: 'Editing a description',
+      linear_link_issues: 'Linking issues',
+      linear_set_labels_project: 'Setting labels and project',
+      linear_archive_issue: 'Archiving an issue',
+      linear_delete_issue: 'Deleting an issue',
       list_projects: 'Listing projects',
       add_project: 'Adding a project',
       open_project: 'Opening the project',
@@ -92,7 +104,8 @@ export function toolLabel(toolName: string): string {
       read_project_notes: 'Reading the project notes',
       add_project_note: 'Noting that down',
       link_claude_session_to_project: 'Linking the session',
-      start_claude_from_project: 'Starting Claude on the project'
+      start_claude_from_project: 'Starting Claude on the project',
+      what_happened: 'Checking what happened'
     }[toolName] ?? toolName
   )
 }

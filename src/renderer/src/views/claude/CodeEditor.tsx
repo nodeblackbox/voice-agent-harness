@@ -11,6 +11,7 @@ import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
 import { tags as t } from '@lezer/highlight'
 import { T, TERM } from '../../theme'
 import { languageFor } from './languages'
+import { C, SYNTAX_GROUPS } from './syntaxTheme'
 
 export interface EditorStatus {
   line: number
@@ -20,32 +21,8 @@ export interface EditorStatus {
   selected: number
 }
 
-const C = {
-  keyword: '#C4A1FF',
-  string: '#9ED99A',
-  number: '#F2B36B',
-  comment: '#6B7480',
-  fn: '#7CC4FF',
-  type: '#5FD6E8',
-  tag: '#FF9580',
-  attr: '#F2B36B',
-  prop: '#D6DEE8',
-  punct: '#8B96A3'
-}
-
 const highlight = HighlightStyle.define([
-  { tag: [t.keyword, t.modifier, t.operatorKeyword, t.controlKeyword, t.definitionKeyword, t.moduleKeyword], color: C.keyword },
-  { tag: [t.string, t.special(t.string), t.regexp, t.character], color: C.string },
-  { tag: [t.number, t.bool, t.null, t.atom], color: C.number },
-  { tag: [t.lineComment, t.blockComment, t.docComment, t.comment], color: C.comment, fontStyle: 'italic' },
-  { tag: [t.function(t.variableName), t.function(t.propertyName), t.definition(t.function(t.variableName))], color: C.fn },
-  { tag: [t.typeName, t.className, t.namespace, t.standard(t.typeName)], color: C.type },
-  { tag: [t.tagName, t.angleBracket], color: C.tag },
-  { tag: [t.attributeName], color: C.attr },
-  { tag: [t.propertyName, t.definition(t.propertyName)], color: C.prop },
-  { tag: [t.operator, t.punctuation, t.separator, t.bracket, t.derefOperator], color: C.punct },
-  { tag: [t.meta, t.processingInstruction, t.annotation], color: C.comment },
-  { tag: [t.self, t.special(t.variableName)], color: C.tag },
+  ...SYNTAX_GROUPS.map((g) => ({ tag: g.tags, color: g.color, ...(g.italic ? { fontStyle: 'italic' } : {}) })),
   { tag: t.heading, color: TERM.bright, fontWeight: '700' },
   { tag: [t.link, t.url], color: C.fn, textDecoration: 'underline' },
   { tag: t.emphasis, fontStyle: 'italic' },

@@ -47,6 +47,8 @@ import { diagramContextBlock, diagramTools, type DiagramDeps } from './tools/dia
 import { searchTools, type SearchDeps } from './tools/search'
 import { linearTools } from './tools/linear'
 import { projectTools } from './tools/projects'
+import { diagnosticsTools } from './tools/diagnostics'
+import type { TraceEvent } from './trace'
 import type { LinearClient } from './linear/client'
 import { exploreTools } from './tools/explore'
 import { EXPLORER_MAX_MS, ExplorerModule, type ExploreAction } from './explore'
@@ -103,6 +105,8 @@ export interface AgentDeps {
   diagrams?: DiagramDeps
   /** Linear (task tracker); the linear_* tools exist only when it has a key. */
   linear?: LinearClient
+  /** The current session's trace, oldest first; the what_happened tool exists only when this is set. */
+  traceEvents?: () => TraceEvent[]
   /** Make a project the active one (settings write and broadcast live in main); the open_project tool uses it. */
   activateProject?(id: string): void
   /** The folder this app's own source code is in, when it runs from source; the active project when none is picked. */
@@ -239,6 +243,8 @@ export class Agent {
   private readonly playbookEngine = new PlaybookEngine((ev, data) => this.playbookEvents.push([ev, data]))
   /** playbook_delete's "asked, waiting for a yes", kept across turns (the tools themselves are rebuilt each turn). */
   private readonly playbookDeletes = new Map<string, number>()
+  /** Linear archives/deletes asked about and not yet confirmed; tools are rebuilt per turn, the yes comes later. */
+  private readonly linearConfirms = new Map<string, number>()
   /** Runbooks fired by a message run here, in the background. */
   readonly runbooks: RunbookRunner
   /** The last cancelled turn, kept until the renderer reports where the cut landed. */
@@ -249,7 +255,7 @@ export class Agent {
   private lastSpokenText = ''
   private lastSpeechEnd: (SpeechEndInfo & { at: number }) | null = null
   /** The running turn answers a transcript that looked unfinished; a resume inside the window merges. */
-  private mergeable: { turnId: string; userMsgId: string; text: string; expiresAt: number; parts: number; reason: string } | null = null
+  private mergeable: { turnId: string; userMsgId: string; text: string; expiresAt: number; parts: number; reason: string; windowMs?: number } | null = null
   /** A fragment whose reply was cancelled; the next final is appended to it. */
   private mergePending: { userMsgId: string; text: string; parts: number; since: number } | null = null
   /** Segments of a long utterance that is still open. */
@@ -406,7 +412,13 @@ export class Agent {
       this.mergeable = null
       return false
     }
-    const window = this.deps.settings().brain.continuationWindowMs
+    // A quick resume only counts while the reply is silent: once it has made a sound, speech over it is a barge-in
+    // (the cut keeps what was heard and can resume it), not a continuation that would pretend it never spoke.
+    if (m.reason === 'quick-resume' && (this.turn?.startedSeqs.size ?? 0) > 0) {
+      this.mergeable = null
+      return false
+    }
+    const window = m.windowMs ?? this.deps.settings().brain.continuationWindowMs
     this.tr('turn.continuation', { reason: m.reason, gapMs: Math.max(0, now - (m.expiresAt - window)), parts: m.parts, text: m.text })
     this.mergePending = { userMsgId: m.userMsgId, text: m.text, parts: m.parts, since: now }
     this.mergeable = null
@@ -823,14 +835,20 @@ export class Agent {
         minWords: settings.brain.mergeMinWords,
         lowP: settings.endpoint.turnLowThreshold
       })
+      const from = speechEnd?.at ?? Date.now()
       if (reason) {
-        const from = speechEnd?.at ?? Date.now()
         this.mergeable = { turnId, userMsgId: user.id, text, expiresAt: from + settings.brain.continuationWindowMs, parts: voiceMeta.parts ?? 1, reason }
         this.tr('turn.mergeable', { reason, windowMs: settings.brain.continuationWindowMs, holdMs: settings.brain.mergeHoldMs })
         if (settings.brain.mergeHoldMs > 0) {
           await sleep(settings.brain.mergeHoldMs, controller.signal)
           if (this.turn !== turn) return
         }
+      } else if (settings.brain.quickResumeMs > 0) {
+        // It looks finished, but the ears are often sure of an ending that was only a breath (seen 2026-11-29: scores of
+        // 0.87-0.99 at 256 ms, then the user carried on 200-700 ms later). Carrying on before the reply has made a sound
+        // is one thought: no trace line until it happens, so only real merges show up as turn.continuation.
+        const windowMs = settings.brain.quickResumeMs
+        this.mergeable = { turnId, userMsgId: user.id, text, expiresAt: from + windowMs, parts: voiceMeta.parts ?? 1, reason: 'quick-resume', windowMs }
       }
     }
 
@@ -1799,6 +1817,7 @@ export class Agent {
         claude: this.claudeOn(s) ? this.deps.claude : undefined
       })
     )
+    if (this.deps.traceEvents) Object.assign(tools, diagnosticsTools({ events: this.deps.traceEvents }))
     if (this.deps.search.configured()) Object.assign(tools, searchTools(this.deps.search))
     if (this.exploreOn(s)) {
       Object.assign(tools, exploreTools({ module: this.explorer, run: s.explore.agent ? (goal, mayEdit, signal) => this.exploreWith(goal, mayEdit, model, s, signal) : undefined }))
@@ -1806,7 +1825,7 @@ export class Agent {
     if (this.deps.mcp.enabled()) Object.assign(tools, mcpTools(this.deps.mcp))
     if (this.claudeOn(s)) Object.assign(tools, claudeTools(this.deps.claude!))
     if (this.deps.diagrams) Object.assign(tools, diagramTools(this.deps.diagrams, () => this.sessionId))
-    if (this.deps.linear?.configured) Object.assign(tools, linearTools(this.deps.linear))
+    if (this.deps.linear?.configured) Object.assign(tools, linearTools(this.deps.linear, this.linearConfirms))
     const admin = this.deps.playbookAdmin
     if (admin) {
       Object.assign(

@@ -105,6 +105,114 @@ describe('linear_create_issue', () => {
   })
 })
 
+const ISSUE = { id: 'uuid-5', identifier: 'EVI-5', title: 'Webhook bug', description: 'old text' }
+
+describe('linear_set_description', () => {
+  it('replaces, or appends after the old text', async () => {
+    const l = linear((c) => (c.query.includes('issueUpdate') ? { issueUpdate: { success: true } } : { issue: ISSUE }))
+    expect(await l.run('linear_set_description', { id: 'evi 5', description: 'new' })).toEqual({ status: 'description replaced', issue: 'EVI-5' })
+    expect(l.calls[1]?.variables).toEqual({ id: 'uuid-5', input: { description: 'new' } })
+    await l.run('linear_set_description', { id: 'EVI-5', description: 'more', append: true })
+    expect(l.calls[3]?.variables).toEqual({ id: 'uuid-5', input: { description: 'old text\n\nmore' } })
+  })
+})
+
+describe('linear_link_issues', () => {
+  it('links the first issue as a duplicate of the second', async () => {
+    const l = linear((c) => (c.query.includes('issueRelationCreate') ? { issueRelationCreate: { success: true } } : { issue: { id: `u-${c.variables.id}`, identifier: String(c.variables.id) } }))
+    const out = await l.run('linear_link_issues', { id: 'evi 5', other: 'EVI-2', relation: 'duplicate' })
+    expect(l.calls.at(-1)?.variables).toEqual({ input: { issueId: 'u-EVI-5', relatedIssueId: 'u-EVI-2', type: 'duplicate' } })
+    expect(out).toEqual({ status: 'linked', issue: 'EVI-5', relation: 'duplicate of EVI-2', note: 'Linear also moved EVI-5 to its Duplicate status.' })
+  })
+  it('refuses to link an issue to itself', async () => {
+    const l = linear(() => ({}))
+    expect((await l.run('linear_link_issues', { id: 'EVI-5', other: 'evi 5', relation: 'related' })).error).toMatch(/itself/)
+    expect(l.calls).toHaveLength(0)
+  })
+})
+
+describe('linear_set_labels_project', () => {
+  const answer = (c: Call): unknown => {
+    if (c.query.includes('issueUpdate')) return { issueUpdate: { success: true } }
+    if (c.query.includes('issueLabels')) return { issueLabels: { nodes: [{ id: 'lw', name: 'Urgent-ish' }] } }
+    if (c.query.includes('projects(first: 5')) return { projects: { nodes: c.variables.name === 'Nope' ? [] : [{ id: 'p1', name: 'Voice' }] } }
+    if (c.query.includes('projects(first: 25')) return { projects: { nodes: [{ id: 'p1', name: 'Voice' }] } }
+    return { issue: { id: 'uuid-5', identifier: 'EVI-5', team: { labels: { nodes: [{ id: 'lb', name: 'Bug' }] } } } }
+  }
+  it('sets labels and project by name, team and workspace labels alike', async () => {
+    const l = linear(answer)
+    const out = await l.run('linear_set_labels_project', { id: 'EVI-5', labels: ['bug', 'urgent-ish'], project: 'voice' })
+    expect(l.calls.at(-1)?.variables).toEqual({ id: 'uuid-5', input: { labelIds: ['lb', 'lw'], projectId: 'p1' } })
+    expect(out).toEqual({ status: 'updated', issue: 'EVI-5', changed: 'labels Bug, Urgent-ish; project Voice' })
+  })
+  it('names the real labels or projects and changes nothing when one is unknown', async () => {
+    const l = linear(answer)
+    expect((await l.run('linear_set_labels_project', { id: 'EVI-5', add_labels: ['purple'] })).error).toMatch(/No label named "purple".*Bug/)
+    expect((await l.run('linear_set_labels_project', { id: 'EVI-5', project: 'Nope' })).error).toMatch(/No project named "Nope".*Voice/)
+    expect(l.calls.some((c) => c.query.includes('issueUpdate'))).toBe(false)
+  })
+  it('takes an issue out of its project with "none"', async () => {
+    const l = linear(answer)
+    await l.run('linear_set_labels_project', { id: 'EVI-5', project: 'none' })
+    expect(l.calls.at(-1)?.variables).toEqual({ id: 'uuid-5', input: { projectId: null } })
+  })
+})
+
+describe('archive and delete ask first', () => {
+  const answer = (c: Call): unknown => (c.query.includes('issueArchive') ? { issueArchive: { success: true } } : c.query.includes('issueDelete') ? { issueDelete: { success: true } } : { issue: ISSUE })
+  const mutations = (l: ReturnType<typeof linear>): number => l.calls.filter((c) => /issueArchive|issueDelete/.test(c.query)).length
+
+  it('does nothing on the first call, and acts on a confirmed second call', async () => {
+    const l = linear(answer)
+    expect(await l.run('linear_archive_issue', { id: 'EVI-5' })).toMatchObject({ status: 'needs_confirmation', issue: 'EVI-5' })
+    expect(mutations(l)).toBe(0)
+    expect(await l.run('linear_archive_issue', { id: 'EVI-5', confirmed: true })).toEqual({ status: 'archived', issue: 'EVI-5' })
+    expect(mutations(l)).toBe(1)
+  })
+  it('refuses a confirmed call that was never asked about', async () => {
+    const l = linear(answer)
+    expect(await l.run('linear_delete_issue', { id: 'EVI-5', confirmed: true })).toMatchObject({ status: 'not_deleted' })
+    expect(mutations(l)).toBe(0)
+  })
+  it('a yes to archive is not a yes to delete, and a yes is used up once', async () => {
+    const l = linear(answer)
+    await l.run('linear_archive_issue', { id: 'EVI-5' })
+    expect(await l.run('linear_delete_issue', { id: 'EVI-5', confirmed: true })).toMatchObject({ status: 'not_deleted' })
+    await l.run('linear_archive_issue', { id: 'EVI-5', confirmed: true })
+    expect(await l.run('linear_archive_issue', { id: 'EVI-5', confirmed: true })).toMatchObject({ status: 'not_archived' })
+    expect(mutations(l)).toBe(1)
+  })
+  it('lets the asked question expire', async () => {
+    let t = 1000
+    const pending = new Map<string, number>()
+    const calls: Call[] = []
+    const fetch = vi.fn(async (_u: string, init: RequestInit) => {
+      const c = JSON.parse(String(init.body)) as Call
+      calls.push(c)
+      return new Response(JSON.stringify({ data: answer(c) }))
+    })
+    const tools = linearTools(new LinearClient({ key: () => 'k', fetch: fetch as unknown as typeof globalThis.fetch }), pending, () => t)
+    const run = (n: string, i: unknown) => tools[n]!.execute!(i, { toolCallId: '1', messages: [], abortSignal: undefined, context: undefined as never }) as Promise<Record<string, unknown>>
+    await run('linear_delete_issue', { id: 'EVI-5' })
+    t += 120_001
+    expect(await run('linear_delete_issue', { id: 'EVI-5', confirmed: true })).toMatchObject({ status: 'not_deleted' })
+    expect(calls.some((c) => c.query.includes('issueDelete'))).toBe(false)
+  })
+})
+
+describe('linear_get_comments', () => {
+  it('reads every page, oldest first, marking replies', async () => {
+    const pages = [
+      { issue: { identifier: 'EVI-5', comments: { nodes: [{ body: 'second', createdAt: '2026-11-02T10:00:00Z', user: { name: 'Bo' }, parent: { id: 'x' } }], pageInfo: { hasNextPage: true, endCursor: 'c1' } } } },
+      { issue: { identifier: 'EVI-5', comments: { nodes: [{ body: 'first', createdAt: '2026-11-01T10:00:00Z', user: null, parent: null }], pageInfo: { hasNextPage: false, endCursor: null } } } }
+    ]
+    const l = linear(() => pages.shift())
+    const out = await l.run('linear_get_comments', { id: 'evi 5' })
+    expect(l.calls[1]?.variables).toEqual({ id: 'EVI-5', after: 'c1' })
+    expect(out).toEqual({ issue: 'EVI-5', count: 2, comments: '2026-11-01 someone: first\n2026-11-02 Bo (reply): second' })
+  })
+})
+
 describe('errors', () => {
   it('come back as a result the model can read, not a throw', async () => {
     const tools = linearTools(new LinearClient({ key: () => undefined }))

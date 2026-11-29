@@ -88,7 +88,17 @@ export function describeInput(name: string, input: unknown): string {
         .join(' · ') || 'open issues'
     case 'linear_get_issue':
     case 'linear_comment':
+    case 'linear_get_comments':
+    case 'linear_set_description':
+    case 'linear_archive_issue':
+    case 'linear_delete_issue':
       return typeof i.id === 'string' ? i.id : ''
+    case 'linear_link_issues':
+      return [i.id, i.relation === 'duplicate' ? 'duplicate of' : 'related to', i.other].filter((x) => typeof x === 'string').join(' ')
+    case 'linear_set_labels_project':
+      return [typeof i.id === 'string' ? i.id : '', typeof i.project === 'string' ? `project ${i.project}` : '', Array.isArray(i.labels) ? `labels ${i.labels.join(', ')}` : '']
+        .filter(Boolean)
+        .join(' ')
     case 'linear_create_issue':
       return str(i.title, 80)
     case 'linear_update_issue':
@@ -221,9 +231,18 @@ export function describeOutput(name: string, output: unknown): { detail?: string
     }
     case 'linear_create_issue':
     case 'linear_update_issue':
-    case 'linear_comment': {
-      const r = o as { status?: string; issue?: string; column?: string; priority?: string } | undefined
-      return { detail: [r?.status, r?.issue, r?.column, r?.priority].filter(Boolean).join(' · ') }
+    case 'linear_comment':
+    case 'linear_set_description':
+    case 'linear_link_issues':
+    case 'linear_set_labels_project':
+    case 'linear_archive_issue':
+    case 'linear_delete_issue': {
+      const r = o as { status?: string; issue?: string; column?: string; priority?: string; error?: string } | undefined
+      return { detail: r?.error ?? [r?.status, r?.issue, r?.column, r?.priority].filter(Boolean).join(' · ') }
+    }
+    case 'linear_get_comments': {
+      const n = (o as { count?: number })?.count ?? 0
+      return { detail: `${n} comment${n === 1 ? '' : 's'}` }
     }
     default:
       return { detail: str(o, 90) }

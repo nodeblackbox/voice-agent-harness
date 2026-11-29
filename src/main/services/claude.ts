@@ -7,6 +7,7 @@ import { BrowserWindow, dialog, net, shell } from 'electron'
 import type { CcAccount, CcResult, CcSession } from '@shared/claude'
 import type { Settings } from '@shared/types'
 import { resolveInside } from '@core/claude/files'
+import { parseProjectFilePath } from '@shared/projects'
 import { ClaudeSessionManager } from '@core/claude/manager'
 import { realAccount, realHistory, realSdk } from '@core/claude/sdk'
 import { parseEvents, serializeEvents } from '@core/claude/persist'
@@ -38,7 +39,7 @@ export class ClaudeService {
   private latest: CcSession[] = []
   private who: Promise<CcAccount> | null = null
 
-  constructor(userData: string, private settings: () => Settings) {
+  constructor(userData: string, private settings: () => Settings, private projectRoot?: (id: string) => string | undefined) {
     this.file = join(userData, 'claude-sessions.json')
     this.eventsFile = join(userData, 'claude-events.json')
     const s = () => this.settings().claude
@@ -114,8 +115,15 @@ export class ClaudeService {
    */
   async serve(req: Request): Promise<Response> {
     const url = new URL(req.url)
-    const rel = decodeURIComponent(url.pathname.replace(/^\/+/, '')) || 'index.html'
-    const p = this.pathOf(url.hostname, rel)
+    let p: string | null
+    if (url.hostname === 'projects') {
+      // `ccws://projects/<project id>/<path>`: a registered project's own folder, same fence, read-only
+      const f = parseProjectFilePath(url.pathname)
+      const root = f ? this.projectRoot?.(f.id) : undefined
+      p = f && root ? resolveInside(root, f.rel) : null
+    } else {
+      p = this.pathOf(url.hostname, decodeURIComponent(url.pathname.replace(/^\/+/, '')) || 'index.html')
+    }
     if (!p || !existsSync(p) || !statSync(p).isFile()) return new Response('Not found', { status: 404 })
     const type = MIME[extname(p).toLowerCase()]
     const base = { 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*', 'Accept-Ranges': 'bytes' }

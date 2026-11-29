@@ -1,24 +1,16 @@
 /** A session's workspace: a live file tree with what Claude changed marked, and a viewer for the selected file. */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import {
-  ChevronRight, File, FileAudio, FileCode, FileImage, FileJson, FileText, FileVideo, Folder, FolderOpen, FolderSearch, Globe, LayoutGrid, RefreshCw, Search
-} from 'lucide-react'
+import { ChevronRight, Folder, FolderOpen, FolderSearch, LayoutGrid, RefreshCw, Search } from 'lucide-react'
 import type { CcFile } from '@shared/claude'
 import { T, alpha } from '../../theme'
 import { useStore } from '../../state/store'
-import { ago, buildTree, ext, fmtBytes, isAudio, isHtml, isImage, isMedia, isPdf, isVideo, type Touched, type TreeNode } from './feed'
-import { AUDIO_TINT, Gallery, VIDEO_TINT } from './Media'
+import { ago, buildTree, fmtBytes, isMedia, type Touched, type TreeNode } from './feed'
+import { colorFor, iconFor } from './fileIcons'
+import { Gallery } from './Media'
 import { useFileMenu } from './FileMenu'
 import { Viewer } from './Viewer'
 import { unsavedIn, useDrafts } from '../../state/drafts'
 
-const CODE_EXT = new Set(['js', 'ts', 'tsx', 'jsx', 'mjs', 'cjs', 'css', 'scss', 'html', 'htm', 'py', 'rs', 'go', 'java', 'sh', 'ps1', 'yml', 'yaml', 'toml', 'xml', 'sql', 'c', 'cpp', 'h'])
-const iconFor = (p: string) =>
-  isImage(p) ? FileImage : isVideo(p) ? FileVideo : isAudio(p) ? FileAudio : isPdf(p) ? FileText : isHtml(p) ? Globe : ext(p) === 'json' ? FileJson : CODE_EXT.has(ext(p)) ? FileCode : ['md', 'txt', 'log'].includes(ext(p)) ? FileText : File
-const colorFor = (p: string) =>
-  isHtml(p) ? '#F0883E' : ['css', 'scss'].includes(ext(p)) ? '#79C0FF' : ['js', 'mjs', 'cjs', 'jsx'].includes(ext(p)) ? '#E3C04A' : ['ts', 'tsx'].includes(ext(p)) ? '#4F9CF9'
-    : ext(p) === 'json' ? '#C6A0F6' : ext(p) === 'py' ? '#7BC4A4' : isImage(p) ? T.green : isVideo(p) ? VIDEO_TINT : isAudio(p) ? AUDIO_TINT
-    : isPdf(p) ? '#F87171' : ext(p) === 'md' ? T.text2 : T.text3
 const FRESH_MS = 120_000
 
 /**

@@ -218,8 +218,8 @@ function AudioView({ src, name, size }: { src: string; name: string; size: numbe
 }
 
 /** The viewer body for a picture, video, audio file or PDF; null for anything else (the caller shows text). */
-export function MediaView({ id, rel, mtime, size }: { id: string; rel: string; mtime: number; size: number }) {
-  const src = `${wsUrl(id, rel)}?v=${mtime}`
+export function MediaView({ id, rel, mtime, size, url }: { id: string; rel: string; mtime: number; size: number; /** Where to load it from when it is not a session workspace (a project folder). */ url?: string }) {
+  const src = `${url ?? wsUrl(id, rel)}?v=${mtime}`
   const name = rel.split('/').pop() ?? rel
   if (isImage(rel)) return <ImageView src={src} size={size} />
   if (isVideo(rel)) return <VideoView src={src} size={size} />

@@ -25,13 +25,13 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true })
 })
 
-const make = () => {
+const make = (brain: Partial<typeof DEFAULT_SETTINGS.brain> = {}) => {
   const events: AgentEvent[] = []
   const traces: Array<Record<string, unknown>> = []
   const restartStuck = vi.fn()
   const agent = new Agent({
     store,
-    settings: () => DEFAULT_SETTINGS,
+    settings: () => (Object.keys(brain).length ? { ...DEFAULT_SETTINGS, brain: { ...DEFAULT_SETTINGS.brain, ...brain } } : DEFAULT_SETTINGS),
     keys: { keysFor: () => [] },
     customStyles: () => [],
     skills: () => [],
@@ -112,10 +112,55 @@ describe('Agent: the user carries on right after a pause (seen 2026-11-28)', () 
     agent.onSpeechEnd({ reason: 'done', silenceMs: 480, turnP: 0.97 })
     agent.onFinal('What time is it in Tokyo right now?', 100)
     expect(agent.sm.state).toBe('thinking')
+    // later than the quick-resume window: not "one thought with a pause in it" any more
+    vi.advanceTimersByTime(DEFAULT_SETTINGS.brain.quickResumeMs + 500)
     agent.onSpeechStart()
     expect(traces.some((t) => t.ev === 'turn.late_bargein')).toBe(true)
     expect(traces.find((t) => t.ev === 'turn.cancel')).toMatchObject({ reason: 'barge-in' })
     expect(agent.sm.state).toBe('user_speaking')
+  })
+
+  it('merges a carry-on a moment after a finished-looking end of turn, before the reply has said a word (seen 2026-11-29)', () => {
+    const { agent, traces } = make()
+    agent.onSpeechStart()
+    agent.onSpeechEnd({ reason: 'done', silenceMs: 256, turnP: 0.92 })
+    agent.onFinal('Yeah. So if I make you crash', 100)
+    expect(agent.sm.state).toBe('thinking')
+    vi.advanceTimersByTime(230)
+    agent.onSpeechStart()
+    // one thought, not a barge-in: the half-sentence is not left orphaned, the reply is dropped
+    expect(traces.find((t) => t.ev === 'turn.continuation')).toMatchObject({ reason: 'quick-resume', parts: 1 })
+    expect(traces.some((t) => t.ev === 'turn.late_bargein')).toBe(false)
+    agent.onSpeechEnd({ reason: 'done', silenceMs: 256, turnP: 0.97 })
+    agent.onFinal("it won't take you down, it only cuts my sentence.", 100)
+    const merged = traces.find((t) => t.ev === 'turn.merged')
+    expect(merged).toMatchObject({ parts: 2 })
+    expect(String(merged!.text)).toContain('make you crash')
+    expect(String(merged!.text)).toContain('cuts my sentence')
+  })
+
+  it('does not merge once the reply has made a sound: that is a barge-in', () => {
+    const { agent, traces } = make()
+    agent.onSpeechStart()
+    agent.onSpeechEnd({ reason: 'done', silenceMs: 256, turnP: 0.92 })
+    agent.onFinal('What time is it in Tokyo right now?', 100)
+    // the reply's first audio began (a lead-in or a sentence)
+    ;(agent as unknown as { turn: { startedSeqs: Set<number> } }).turn.startedSeqs.add(0)
+    vi.advanceTimersByTime(300)
+    agent.onSpeechStart()
+    expect(traces.some((t) => t.ev === 'turn.continuation')).toBe(false)
+    expect(traces.some((t) => t.ev === 'turn.late_bargein')).toBe(true)
+  })
+
+  it('quickResumeMs 0 switches the quick merge off', () => {
+    const { agent, traces } = make({ quickResumeMs: 0 })
+    agent.onSpeechStart()
+    agent.onSpeechEnd({ reason: 'done', silenceMs: 256, turnP: 0.92 })
+    agent.onFinal('What time is it in Tokyo right now?', 100)
+    vi.advanceTimersByTime(300)
+    agent.onSpeechStart()
+    expect(traces.some((t) => t.ev === 'turn.continuation')).toBe(false)
+    expect(traces.some((t) => t.ev === 'turn.late_bargein')).toBe(true)
   })
 
   it('a lost end of speech does not wedge later replies forever', () => {

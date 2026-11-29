@@ -17,6 +17,21 @@ export function formatNotes(notes: Array<Pick<ProjectNote, 'text' | 'kind' | 'do
     .join('\n')
 }
 
+/** URL that serves one file of a project's folder, read-only, through the main process (`ccws://projects/<id>/<path>`). */
+export const projectFileUrl = (id: string, rel: string): string => `ccws://projects/${encodeURIComponent(id)}/${rel.split('/').map(encodeURIComponent).join('/')}`
+
+/** The project id and relative path inside a `ccws://projects/...` URL's (still encoded) pathname; null when it names no file. */
+export function parseProjectFilePath(pathname: string): { id: string; rel: string } | null {
+  const parts = pathname.replace(/^\/+/, '').split('/')
+  try {
+    const id = decodeURIComponent(parts[0] ?? '')
+    const rel = parts.slice(1).map(decodeURIComponent).join('/')
+    return id && rel ? { id, rel } : null
+  } catch {
+    return null
+  }
+}
+
 /** "3 notes, 2 of 4 todos done" for a project header. */
 export function notesSummary(notes: Array<Pick<ProjectNote, 'kind' | 'done'>>): string {
   const todos = notes.filter((n) => n.kind === 'todo')

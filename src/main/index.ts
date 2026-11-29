@@ -16,6 +16,8 @@ import { withProjectDefaults } from '@core/projects'
 import { findModel } from '@core/providers/models'
 import { resolveModel } from '@core/providers/resolve'
 import { initLog, log, logAt, logError, onConsole, trace, tracePath, type LogLevel } from './services/log'
+import { readTrace } from './services/diagnostics'
+import type { TraceEvent } from '@core/trace'
 import type { ConsoleEntry } from '@shared/console'
 import { SettingsService } from './services/settings'
 import { SidecarService } from './services/sidecar'
@@ -271,7 +273,7 @@ app.whenReady().then(async () => {
     onStatus
   })
 
-  const claude = new ClaudeService(userData, () => settings.get())
+  const claude = new ClaudeService(userData, () => settings.get(), (id) => store.projects().find((p) => p.id === id)?.path)
   protocol.handle('ccws', (req) => claude.serve(req))
 
   // Hosted voices. One proxy URL serves both the Edge socket (an https Agent) and the HTTP engines (an undici
@@ -409,6 +411,7 @@ ${fetchedList.text}`
     claude: claude.manager,
     diagrams: { library: diagrams.library, check: diagrams.check },
     linear,
+    traceEvents: (): TraceEvent[] => readTrace(agent.currentSessionId, 600),
     activateProject: (id) => emit({ type: 'settings-changed', settings: settings.set(withProjectDefaults({ projectId: id }, settings.get(), store.projects())) }),
     appDir: () => appDir,
     // the explorer module: copies of files as they were before an edit, and one line per action taken or refused

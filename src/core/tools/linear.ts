@@ -75,8 +75,45 @@ const normId = (id: string): string => {
   return m ? `${m[1]!.toUpperCase()}-${m[2]}` : id.trim()
 }
 
-export function linearTools(client: LinearClient): ToolSet {
+/** How long a "shall I archive it?" stays open for the user's yes. */
+export const LINEAR_CONFIRM_WINDOW_MS = 120_000
+
+const ISSUE_LABELS = `query($id: String!) { issue(id: $id) { id identifier team { id key
+  labels(first: 100) { nodes { id name } } } } }`
+const WORKSPACE_LABELS = `query { issueLabels(first: 100, filter: { team: { null: true } }) { nodes { id name } } }`
+const PROJECTS = `query($name: String!) { projects(first: 5, filter: { name: { eqIgnoreCase: $name } }) { nodes { id name } } }`
+const ALL_PROJECTS = `query { projects(first: 25) { nodes { id name } } }`
+const ISSUE_MIN = `query($id: String!) { issue(id: $id) { id identifier title description } }`
+const COMMENTS = `query($id: String!, $after: String) { issue(id: $id) { identifier
+  comments(first: 50, after: $after) { nodes { body createdAt user { name } parent { id } } pageInfo { hasNextPage endCursor } } } }`
+const LINK = `mutation($input: IssueRelationCreateInput!) { issueRelationCreate(input: $input) { success } }`
+const ARCHIVE = `mutation($id: String!) { issueArchive(id: $id) { success } }`
+const DELETE = `mutation($id: String!) { issueDelete(id: $id) { success } }`
+
+const names = (xs: Array<{ name: string }>): string => xs.map((x) => x.name).join(', ')
+
+export function linearTools(client: LinearClient, pending: Map<string, number> = new Map(), now: () => number = Date.now): ToolSet {
   const teams = async (): Promise<TeamStates[]> => (await client.query<{ teams: { nodes: TeamStates[] } }>(TEAMS)).teams.nodes
+
+  /**
+   * Two-call guard for destructive actions. The first call (confirmed false) only asks; the same action confirmed within
+   * two minutes goes ahead. The tools are rebuilt every turn and the yes arrives in a later one, so `pending` is owned
+   * by the agent. Returns null when the action may run, else the result to hand back instead.
+   */
+  const guard = (action: 'archive' | 'delete', issue: { id: string; identifier: string; title: string }, confirmed: boolean): Record<string, unknown> | null => {
+    const key = `${action}:${issue.id}`
+    const asked = pending.get(key)
+    const fresh = asked !== undefined && now() - asked <= LINEAR_CONFIRM_WINDOW_MS
+    if (confirmed && fresh) {
+      pending.delete(key)
+      return null
+    }
+    pending.set(key, now())
+    const what = `${issue.identifier} "${issue.title}"`
+    return confirmed
+      ? { status: `not_${action}d`, issue: issue.identifier, note: `NOT ${action}d: the first call (without confirmed) had not been made. Tell the user plainly it is not ${action}d yet, ask once more, and only after their yes call again with confirmed true.` }
+      : { status: 'needs_confirmation', issue: issue.identifier, title: issue.title, note: `Nothing ${action}d yet. Ask the user whether to ${action} ${what}${action === 'delete' ? ' (it goes to Linear\'s trash for 30 days)' : ' (it can be restored)'}. Call again with confirmed true only after a clear yes.` }
+  }
 
   return {
     linear_find_issues: tool({
@@ -158,7 +195,7 @@ export function linearTools(client: LinearClient): ToolSet {
               ? {
                   links: [
                     ...i.relations.nodes.map((r) => `${r.type} ${r.relatedIssue.identifier} ${r.relatedIssue.title}`),
-                    ...i.inverseRelations.nodes.map((r) => `${r.type === 'blocks' ? 'blocked by' : r.type} ${r.issue.identifier} ${r.issue.title}`)
+                    ...i.inverseRelations.nodes.map((r) => `${r.type === 'blocks' ? 'blocked by' : r.type === 'duplicate' ? 'has duplicate' : r.type} ${r.issue.identifier} ${r.issue.title}`)
                   ].join('\n')
                 }
               : {}),
@@ -243,6 +280,190 @@ export function linearTools(client: LinearClient): ToolSet {
           const issue = (await client.query<{ issue: { id: string; identifier: string } }>(`query($id: String!) { issue(id: $id) { id identifier } }`, { id: normId(id) })).issue
           await client.comment(issue.id, body)
           return { status: 'commented', issue: issue.identifier }
+        } catch (e) {
+          return errorOf(e)
+        }
+      }
+    }),
+
+    linear_set_description: tool({
+      description: 'Change the description of a Linear issue: replace it, or add text to the end of it. Only when asked. Confirm in a few words.',
+      inputSchema: z.object({
+        id: z.string().describe(ISSUE_ID),
+        description: z.string().describe('The text, markdown'),
+        append: z.boolean().optional().describe('true adds it after the existing description instead of replacing it')
+      }),
+      execute: async ({ id, description, append }) => {
+        try {
+          const i = (await client.query<{ issue: { id: string; identifier: string; description: string | null } }>(ISSUE_MIN, { id: normId(id) })).issue
+          const old = (i.description ?? '').trim()
+          const next = append && old ? `${old}\n\n${description.trim()}` : description.trim()
+          await client.update(i.id, { description: next })
+          return { status: append ? 'description extended' : next ? 'description replaced' : 'description cleared', issue: i.identifier }
+        } catch (e) {
+          return errorOf(e)
+        }
+      }
+    }),
+
+    linear_link_issues: tool({
+      description:
+        'Link one Linear issue to another as a duplicate ("EVI-5 is a duplicate of EVI-2": id EVI-5, other EVI-2, relation duplicate) or as related. Linear itself moves a duplicate to its Duplicate (closed) status; say so. Related links move nothing.',
+      inputSchema: z.object({
+        id: z.string().describe(`The issue being linked. ${ISSUE_ID}`),
+        other: z.string().describe('The issue it is a duplicate of, or related to. Same id format.'),
+        relation: z.enum(['duplicate', 'related'])
+      }),
+      execute: async ({ id, other, relation }) => {
+        try {
+          const a = normId(id)
+          const b = normId(other)
+          if (a.toLowerCase() === b.toLowerCase()) return { error: 'An issue cannot be linked to itself.' }
+          const [from, to] = await Promise.all([
+            client.query<{ issue: { id: string; identifier: string } }>(`query($id: String!) { issue(id: $id) { id identifier } }`, { id: a }),
+            client.query<{ issue: { id: string; identifier: string } }>(`query($id: String!) { issue(id: $id) { id identifier } }`, { id: b })
+          ])
+          const d = await client.query<{ issueRelationCreate: { success: boolean } }>(LINK, { input: { issueId: from.issue.id, relatedIssueId: to.issue.id, type: relation } })
+          if (!d.issueRelationCreate.success) return { error: `Linear did not link ${from.issue.identifier} and ${to.issue.identifier}.` }
+          return {
+            status: 'linked',
+            issue: from.issue.identifier,
+            relation: relation === 'duplicate' ? `duplicate of ${to.issue.identifier}` : `related to ${to.issue.identifier}`,
+            ...(relation === 'duplicate' ? { note: `Linear also moved ${from.issue.identifier} to its Duplicate status.` } : {})
+          }
+        } catch (e) {
+          return errorOf(e)
+        }
+      }
+    }),
+
+    linear_set_labels_project: tool({
+      description:
+        'Set the labels and/or the project of a Linear issue. "labels" replaces the whole label set (empty list clears it); add_labels and remove_labels change only those. Labels must already exist; none are invented. project is a project name, or "none" to take it out of its project.',
+      inputSchema: z.object({
+        id: z.string().describe(ISSUE_ID),
+        labels: z.array(z.string()).optional().describe('The complete label set'),
+        add_labels: z.array(z.string()).optional(),
+        remove_labels: z.array(z.string()).optional(),
+        project: z.string().optional().describe('Project name, or "none"')
+      }),
+      execute: async (a) => {
+        try {
+          if (!a.labels && !a.add_labels?.length && !a.remove_labels?.length && !a.project) return { error: 'Nothing to change: give labels, add_labels, remove_labels or a project.' }
+          const i = (await client.query<{ issue: { id: string; identifier: string; team: { labels: { nodes: Array<{ id: string; name: string }> } } } }>(ISSUE_LABELS, { id: normId(a.id) })).issue
+          const input: Record<string, unknown> = {}
+          const said: string[] = []
+          if (a.labels || a.add_labels?.length || a.remove_labels?.length) {
+            const workspace = (await client.query<{ issueLabels: { nodes: Array<{ id: string; name: string }> } }>(WORKSPACE_LABELS)).issueLabels.nodes
+            const known = [...i.team.labels.nodes, ...workspace.filter((w) => !i.team.labels.nodes.some((t) => t.id === w.id))]
+            const pick = (wanted: string[]): { ids: string[]; names: string[]; missing: string[] } => {
+              const out = { ids: [] as string[], names: [] as string[], missing: [] as string[] }
+              for (const w of wanted) {
+                const hit = known.find((k) => k.name.toLowerCase() === w.trim().toLowerCase())
+                if (hit) {
+                  out.ids.push(hit.id)
+                  out.names.push(hit.name)
+                } else out.missing.push(w)
+              }
+              return out
+            }
+            const set = pick(a.labels ?? [])
+            const add = pick(a.add_labels ?? [])
+            const rem = pick(a.remove_labels ?? [])
+            const missing = [...set.missing, ...add.missing, ...rem.missing]
+            if (missing.length) return { error: `No label named ${missing.map((m) => `"${m}"`).join(', ')}. Labels here: ${names(known) || 'none'}. Nothing changed.` }
+            if (a.labels) {
+              input.labelIds = set.ids
+              said.push(set.names.length ? `labels ${set.names.join(', ')}` : 'labels cleared')
+            }
+            if (add.ids.length) {
+              input.addedLabelIds = add.ids
+              said.push(`added ${add.names.join(', ')}`)
+            }
+            if (rem.ids.length) {
+              input.removedLabelIds = rem.ids
+              said.push(`removed ${rem.names.join(', ')}`)
+            }
+          }
+          if (a.project) {
+            if (/^(none|no project|nothing|clear)$/i.test(a.project.trim())) {
+              input.projectId = null
+              said.push('no project')
+            } else {
+              const found = (await client.query<{ projects: { nodes: Array<{ id: string; name: string }> } }>(PROJECTS, { name: a.project.trim() })).projects.nodes[0]
+              if (!found) {
+                const all = (await client.query<{ projects: { nodes: Array<{ id: string; name: string }> } }>(ALL_PROJECTS)).projects.nodes
+                return { error: `No project named "${a.project}". Projects: ${names(all) || 'none'}. Nothing changed.` }
+              }
+              input.projectId = found.id
+              said.push(`project ${found.name}`)
+            }
+          }
+          const d = await client.query<{ issueUpdate: { success: boolean } }>(`mutation($id: String!, $input: IssueUpdateInput!) { issueUpdate(id: $id, input: $input) { success } }`, { id: i.id, input })
+          if (!d.issueUpdate.success) return { error: `Linear did not update ${i.identifier}.` }
+          return { status: 'updated', issue: i.identifier, changed: said.join('; ') }
+        } catch (e) {
+          return errorOf(e)
+        }
+      }
+    }),
+
+    linear_archive_issue: tool({
+      description:
+        'Archive a Linear issue (hides it from the board; it can be restored). Two calls: first WITHOUT confirmed as soon as the user asks: it archives nothing and returns what would be archived. Then ask the user. Only after a clear yes, call again with confirmed true. Never archive without asking.',
+      inputSchema: z.object({ id: z.string().describe(ISSUE_ID), confirmed: z.boolean().default(false) }),
+      execute: async ({ id, confirmed }) => {
+        try {
+          const i = (await client.query<{ issue: { id: string; identifier: string; title: string } }>(ISSUE_MIN, { id: normId(id) })).issue
+          const held = guard('archive', i, confirmed)
+          if (held) return held
+          const d = await client.query<{ issueArchive: { success: boolean } }>(ARCHIVE, { id: i.id })
+          if (!d.issueArchive.success) return { error: `Linear did not archive ${i.identifier}.` }
+          return { status: 'archived', issue: i.identifier }
+        } catch (e) {
+          return errorOf(e)
+        }
+      }
+    }),
+
+    linear_delete_issue: tool({
+      description:
+        'Delete a Linear issue (it goes to Linear\'s trash for 30 days). Two calls: first WITHOUT confirmed as soon as the user asks: it deletes nothing and returns what would be deleted. Then ask the user. Only after a clear yes, call again with confirmed true. Never delete without asking. Offer linear_archive_issue when they may want it back.',
+      inputSchema: z.object({ id: z.string().describe(ISSUE_ID), confirmed: z.boolean().default(false) }),
+      execute: async ({ id, confirmed }) => {
+        try {
+          const i = (await client.query<{ issue: { id: string; identifier: string; title: string } }>(ISSUE_MIN, { id: normId(id) })).issue
+          const held = guard('delete', i, confirmed)
+          if (held) return held
+          const d = await client.query<{ issueDelete: { success: boolean } }>(DELETE, { id: i.id })
+          if (!d.issueDelete.success) return { error: `Linear did not delete ${i.identifier}.` }
+          return { status: 'deleted', issue: i.identifier, note: 'In the trash for 30 days.' }
+        } catch (e) {
+          return errorOf(e)
+        }
+      }
+    }),
+
+    linear_get_comments: tool({
+      description: 'Read the whole comment history of a Linear issue, oldest first: who said what and when. Use when the user asks what was said or decided on an issue; linear_get_issue only has the latest few.',
+      inputSchema: z.object({ id: z.string().describe(ISSUE_ID) }),
+      execute: async ({ id }) => {
+        try {
+          type Page = { issue: { identifier: string; comments: { nodes: Array<{ body: string; createdAt: string; user: { name: string } | null; parent: { id: string } | null }>; pageInfo: { hasNextPage: boolean; endCursor: string | null } } } }
+          const all: Page['issue']['comments']['nodes'] = []
+          let after: string | null = null
+          let ident = normId(id)
+          for (let page = 0; page < 6; page++) {
+            const p: Page = await client.query<Page>(COMMENTS, { id: normId(id), after })
+            ident = p.issue.identifier
+            all.push(...p.issue.comments.nodes)
+            if (!p.issue.comments.pageInfo.hasNextPage) break
+            after = p.issue.comments.pageInfo.endCursor
+          }
+          if (!all.length) return { issue: ident, count: 0, comments: 'No comments.' }
+          all.sort((x, y) => x.createdAt.localeCompare(y.createdAt))
+          const text = all.map((c) => `${c.createdAt.slice(0, 10)} ${c.user?.name ?? 'someone'}${c.parent ? ' (reply)' : ''}: ${c.body.trim()}`).join('\n')
+          return { issue: ident, count: all.length, comments: text.length > 8000 ? `${text.slice(0, 8000)}…` : text }
         } catch (e) {
           return errorOf(e)
         }
