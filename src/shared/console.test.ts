@@ -62,7 +62,7 @@ suite('console rows', () => {
     )
     const ctx = t('turn.context', { estimateTokens: 10_200, stableChars: 24_000, liveChars: 2_000, historyChars: 4_000, messages: 9, tools: 30 })
     expect(ctx.title).toBe('Sending about 10.2k tokens to the model')
-    expect(ctx.detail).toBe("rules 6k · this turn's details and memory 500 · conversation 1k in 9 messages · 30 tools about 3.6k")
+    expect(ctx.detail).toBe("rules 6k · this turn's details and memory 500 · conversation 1k in 9 messages · 30 tools about 8.4k")
     expect(t('turn.tool_end', { name: 'claude_details', ok: true, ms: 12, detail: 'idle', resultChars: 8_000 }).detail).toBe('12 ms · idle · about 2k tokens of result')
     expect(t('turn.usage', { step: 1, model: 'anthropic:claude-haiku-5-5', inputTokens: 12_000, outputTokens: 40, finish: 'tool-calls' }).noisy).toBe(true)
   })

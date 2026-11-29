@@ -29,9 +29,17 @@ export const isTooLarge = (e: unknown): boolean => status(e) === 413 || /request
 
 export const isRateLimit = (e: unknown): boolean => status(e) === 429 || /rate limit/i.test(message(e))
 
-/** Rough token count for a request: ~4 characters a token, plus a flat allowance per tool schema. */
+/** Measured with Anthropic's token counter on this app's 60 tools (2026-11-29): about 270 tokens per tool
+ * definition, plus about 330 for the tool-use instructions the provider adds once any tool is sent. */
+export const TOKENS_PER_TOOL = 270
+export const TOOL_USE_OVERHEAD = 330
+
+/** What the tool definitions add to every model call. */
+export const toolTokens = (tools: number): number => (tools > 0 ? TOOL_USE_OVERHEAD + tools * TOKENS_PER_TOOL : 0)
+
+/** Rough token count for a request: ~4 characters a token, plus the tool definitions. */
 export function estimateTokens(chars: number, tools: number): number {
-  return Math.ceil(chars / 4) + tools * 120
+  return Math.ceil(chars / 4) + toolTokens(tools)
 }
 
 export class ModelCapacity {

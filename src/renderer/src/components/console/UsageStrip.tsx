@@ -58,8 +58,14 @@ export function UsageStrip({ entries, compact }: { entries: ConsoleEntry[]; comp
         <Coins size={13} style={{ color: T.violet, flexShrink: 0 }} />
         <span className="truncate">
           <span style={{ color: T.text }}>{u.turns} {u.turns === 1 ? 'reply' : 'replies'}</span>
+          {u.turns > 0 && (
+            <>
+              {' · '}
+              <span style={{ fontFamily: T.mono, color: T.text }}>~{fmtTokens(Math.round(u.inputTokens / u.turns))}</span> per reply
+            </>
+          )}
           {' · '}
-          <span style={{ fontFamily: T.mono }}>{fmtTokens(u.inputTokens)}</span> in
+          <span style={{ fontFamily: T.mono }}>{fmtTokens(u.inputTokens)}</span> in total
           {u.inputTokens > 0 && <span style={{ color: cachedPct >= 50 ? T.green : T.text3 }}> ({cachedPct}% cached)</span>}
           {' · '}
           <span style={{ fontFamily: T.mono }}>{fmtTokens(u.outputTokens)}</span> out
@@ -73,7 +79,7 @@ export function UsageStrip({ entries, compact }: { entries: ConsoleEntry[]; comp
               title="Replies by model"
               head={['Model', 'Replies', 'In', 'Cached', 'Out', 'Cost']}
               rows={u.byModel.map((m) => [m.model, String(m.turns), fmtTokens(m.inputTokens), fmtTokens(m.cacheReadTokens), fmtTokens(m.outputTokens), m.costUsd === undefined ? 'no price' : fmtUsd(m.costUsd)])}
-              note={`Biggest single prompt: ${fmtTokens(u.biggestTurnTokens)} tokens. A reply that uses a tool sends the prompt twice. Costs are list prices; cached input is about a tenth of the price.`}
+              note={`Every reply sends the whole prompt again (rules, tool definitions, the conversation so far), so the total grows by about one prompt per reply; that is expected. A reply that uses a tool sends it twice. Biggest reply: ${fmtTokens(u.biggestTurnTokens)} tokens. Costs are list prices; cached input is about a tenth of the price.`}
             />
           )}
           {u.byTool.length > 0 && (

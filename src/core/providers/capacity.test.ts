@@ -37,6 +37,6 @@ describe('capacity', () => {
 
   it('estimates roughly four characters a token plus each tool schema', () => {
     expect(estimateTokens(4000, 0)).toBe(1000)
-    expect(estimateTokens(4000, 10)).toBe(2200)
+    expect(estimateTokens(4000, 10)).toBe(1000 + 330 + 2700)
   })
 })

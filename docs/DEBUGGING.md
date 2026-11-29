@@ -108,7 +108,7 @@ split by model, by tool and by Claude Code session).
 
 - `turn.context` (start of a reply): the size of the prompt about to be sent, split into `stableChars`
   (rules and tool guidance, cached), `liveChars` (clock, memory, what Claude Code is doing),
-  `historyChars` (the conversation) and the number of `tools`. Four characters is about a token.
+  `historyChars` (the conversation), the number of `tools` and `toolTokens` (their definitions: about 270 tokens each plus 330 once, measured; often the biggest part of the prompt). Four characters is about a token. The console strip shows the total across replies, which grows by about one prompt per reply; the per-reply figure next to it is the one to watch.
 - `turn.usage` (one per model call; Verbose in the console): `inputTokens` (whole prompt),
   `cacheReadTokens`, `cacheWriteTokens`, `outputTokens`, `reasoningTokens`, `costUsd`. A reply that calls
   a tool makes two model calls, so its input is roughly double.

@@ -1,7 +1,7 @@
 import { stepCountIs, streamText, type LanguageModel, type ModelMessage, type SystemModelMessage, type ToolSet } from 'ai'
 import type { BrainSettings, ModelInfo, SpeechSettings, StyleFormat, TurnMetrics } from '@shared/types'
 import { MissingKeyError, type ModelFactory } from '../providers/factory'
-import { estimateTokens, isRateLimit, isTooLarge, retryAfterMs } from '../providers/capacity'
+import { estimateTokens, isRateLimit, isTooLarge, retryAfterMs, toolTokens } from '../providers/capacity'
 import { costUsd } from '@shared/pricing'
 import { SentenceChunker } from '../speech/chunker'
 import { SpeakableFilter } from '../prompts/speakable'
@@ -155,7 +155,8 @@ export class TurnRunner {
         liveChars,
         historyChars: JSON.stringify(this.deps.messages).length,
         messages: this.deps.messages.length,
-        tools: Object.keys(this.deps.tools).length
+        tools: Object.keys(this.deps.tools).length,
+        toolTokens: toolTokens(Object.keys(this.deps.tools).length)
       })
     }
     const misses: Miss[] = []

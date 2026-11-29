@@ -195,7 +195,7 @@ export function describe(e: ConsoleEntry): ConsoleRow {
       const tools = num(d.tools) ?? 0
       return row(
         `Sending about ${fmtTokens(num(d.estimateTokens) ?? 0)} tokens to the model`,
-        join(`rules ${k(d.stableChars)}`, `this turn's details and memory ${k(d.liveChars)}`, `conversation ${k(d.historyChars)} in ${str(d.messages)} messages`, tools ? `${tools} tools about ${fmtTokens(tools * 120)}` : ''),
+        join(`rules ${k(d.stableChars)}`, `this turn's details and memory ${k(d.liveChars)}`, `conversation ${k(d.historyChars)} in ${str(d.messages)} messages`, tools ? `${tools} tools about ${fmtTokens(num(d.toolTokens) ?? 330 + tools * 270)}` : ''),
         'dim'
       )
     }
