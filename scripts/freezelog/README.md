@@ -18,8 +18,8 @@ Chrome DevTools > Performance opens them). Main-loop stalls (`perf.stall`), "win
 Safety net and live view, for a long test:
 
 ```powershell
-scriptsreezelog\start.ps1 -Guard        # ends the ears above 8 GB VRAM or a full card; ends the app if its main process is pinned 45 s
-python scriptsreezelog\live.py          # one line per reply: prompt size and each process's memory, with the change since the last reply
+scripts\freezelog\start.ps1 -Guard        # ends the ears above 8 GB VRAM or a full card; ends the app if its main process is pinned 45 s
+python scripts\freezelog\live.py          # one line per reply: prompt size and each process's memory, with the change since the last reply
 ```
 
 ## What one line holds
