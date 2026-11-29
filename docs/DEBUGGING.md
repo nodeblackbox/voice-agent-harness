@@ -182,7 +182,10 @@ gap of 50 ms or more, a late timer, a late sample) up with VRAM, RAM, paging, di
 app's own trace and Windows' driver/hardware events.
 
 - `ear.stats.gpuMiB` is the whole card's VRAM in use. If it climbs turn after turn to the card's size, the ears'
-  GPU memory pool is growing (the report's `ear[vram=…]` column shows the ears' own share).
+  GPU memory pool is growing (the report's `ear[vram=…]` column shows the ears' own share). Seen 2026-11-29:
+  ONNX Runtime's CUDA provider keeps GPU memory per calling thread, and every partial ran on a fresh thread,
+  so the ears grew ~1 GB every few turns to 20 GB and the full card made the desktop stutter. `OneThread` in
+  `sidecar/ear/asr.py` now runs every decode on one thread; anything new that calls the model must go through it.
 - `renderer:playback seq N scheduled … ms after it arrived` now says why: `queued behind the Windows voice`
   (it waited while the fallback voice spoke, e.g. while Kokoro loaded), `decoding was slow`, or `the UI thread is
   busy`. Only the last one is a starved renderer.

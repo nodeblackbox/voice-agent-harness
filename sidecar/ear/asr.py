@@ -25,6 +25,24 @@ class CudaUnavailable(RuntimeError):
     pass
 
 
+class OneThread:
+    """Runs every call on one long-lived worker thread, whichever thread asks, and waits for it.
+
+    ONNX Runtime's CUDA provider keeps GPU memory per calling thread and does not hand it back when
+    that thread ends. The pipeline decodes each partial on a fresh thread, so VRAM grew about 1 GB every
+    few turns (measured 2026-11-29: 3.5 -> 10.2 GB in 25 turns with a new thread per partial, flat at
+    3.6 GB with one thread; live, 4.7 -> 19.9 GB in 10 minutes until the card was full and the
+    whole desktop stuttered). Pinning the model to one thread keeps it flat."""
+
+    def __init__(self, name: str = "asr") -> None:
+        from concurrent.futures import ThreadPoolExecutor
+
+        self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix=name)
+
+    def run(self, fn, *args):  # noqa: ANN001, ANN201
+        return self._pool.submit(fn, *args).result()
+
+
 class Parakeet:
     def __init__(self, model_name: str, device: str) -> None:
         import onnx_asr
@@ -55,7 +73,14 @@ class Parakeet:
             raise CudaUnavailable(f"model loaded but CUDA is not active (active: {self.providers})")
 
     def recognize(self, audio: np.ndarray) -> str:
-        return str(self.model.recognize(audio)).strip()
+        return str(self._worker().run(self.model.recognize, audio)).strip()
+
+    def _worker(self) -> OneThread:
+        # created on first use and kept across reload(), so the model only ever runs on this one thread
+        w = getattr(self, "_one_thread", None)
+        if w is None:
+            w = self._one_thread = OneThread()
+        return w
 
     def reload(self) -> None:
         """Drop every ONNX session and load the model again (after a CUDA/cuBLAS allocation failure)."""
