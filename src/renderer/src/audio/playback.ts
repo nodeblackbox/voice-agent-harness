@@ -103,17 +103,37 @@ function markFinished(turnId: string, t: TurnQueue, seq: number): void {
   }
 }
 
+/** When the Windows voice last spoke (renderer clock), so a late chunk queued behind it is not blamed on the UI thread. */
+let systemVoiceFrom = -1
+let systemVoiceTo = -1
+
 function speakWithSystemVoice(text: string): Promise<void> {
   return new Promise((resolve) => {
     if (!('speechSynthesis' in window) || muted) {
       resolve()
       return
     }
+    systemVoiceFrom = performance.now()
+    systemVoiceTo = Infinity
+    const done = (): void => {
+      systemVoiceTo = performance.now()
+      resolve()
+    }
     const u = new SpeechSynthesisUtterance(text)
-    u.onend = () => resolve()
-    u.onerror = () => resolve()
+    u.onend = done
+    u.onerror = done
     window.speechSynthesis.speak(u)
   })
+}
+
+/** Why a chunk started late: decoding, waiting behind earlier audio (the Windows voice), or a busy UI thread. */
+export function lateReason(seq: number, lateMs: number, receivedAt: number, decodedAt: number | undefined, now: number, voice = { from: systemVoiceFrom, to: systemVoiceTo }): string {
+  const decodeMs = decodedAt === undefined ? null : Math.round(decodedAt - receivedAt)
+  const waitMs = decodedAt === undefined ? null : Math.round(now - decodedAt)
+  const parts = decodeMs === null ? '' : ` (decode ${decodeMs} ms, then waited ${waitMs} ms)`
+  const behindVoice = decodedAt !== undefined && voice.from >= 0 && voice.from < now && voice.to > decodedAt
+  const why = behindVoice ? 'queued behind the Windows voice' : decodeMs !== null && decodeMs > (waitMs ?? 0) ? 'decoding was slow' : 'the UI thread is busy'
+  return `seq ${seq} scheduled ${lateMs} ms after it arrived${parts}; ${why}`
 }
 
 function wait(ms: number): Promise<void> {
@@ -145,8 +165,9 @@ async function pump(turnId: string, t: TurnQueue): Promise<void> {
         src.start(start)
         t.nextTime = start + item.buffer.duration
         if (item.receivedAt !== undefined) {
-          const lateMs = Math.round(performance.now() - item.receivedAt)
-          if (lateMs > LATE_SCHEDULE_MS) rlog('warn', 'playback', `seq ${item.seq} scheduled ${lateMs} ms after it arrived; the UI thread is busy`)
+          const now = performance.now()
+          const lateMs = Math.round(now - item.receivedAt)
+          if (lateMs > LATE_SCHEDULE_MS) rlog('warn', 'playback', lateReason(item.seq, lateMs, item.receivedAt, item.decodedAt, now))
         }
         setTimeout(() => {
           if (t.queue.cancelled) return
@@ -187,11 +208,12 @@ async function handleChunk(chunk: AudioChunk): Promise<void> {
     }
   }
   if (t.queue.cancelled) return
+  const decodedAt = performance.now()
   const item: QueuedChunk<AudioBuffer> =
     !buffer && chunk.mp3.byteLength > 0
       ? // undecodable audio: skip the sentence but keep the sequence moving
-        { seq: chunk.seq, text: '', last: chunk.last, buffer: null, emittedAt: chunk.emittedAt, receivedAt }
-      : { seq: chunk.seq, text: chunk.text, last: chunk.last, buffer, emittedAt: chunk.emittedAt, receivedAt }
+        { seq: chunk.seq, text: '', last: chunk.last, buffer: null, emittedAt: chunk.emittedAt, receivedAt, decodedAt }
+      : { seq: chunk.seq, text: chunk.text, last: chunk.last, buffer, emittedAt: chunk.emittedAt, receivedAt, decodedAt }
   t.queue.push(item)
   void pump(chunk.turnId, t)
 }

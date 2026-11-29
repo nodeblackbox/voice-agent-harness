@@ -120,6 +120,8 @@ export class SidecarService {
       return
     }
     this.proc = proc
+    // the pid lines the trace up with scripts/freezelog (it is the venv launcher; the real Python is its child)
+    if (proc.pid) this.trace('pid', { pid: proc.pid })
     this.modelsReady = false
     this.wsRetries = 0
     // a new process announces a new port; never dial the last one's (seen 2026-11-28: a restart kept dialling the

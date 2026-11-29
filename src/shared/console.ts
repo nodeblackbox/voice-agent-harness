@@ -294,6 +294,8 @@ export function describe(e: ConsoleEntry): ConsoleRow {
       return row('Switched conversation', '', 'dim')
     case 'sidecar.spawn':
       return row('Starting the ears process', join(str(d.model), str(d.device)), 'plain')
+    case 'sidecar.pid':
+      return row('Ears process id', str(d.pid), 'dim', { noisy: true })
     case 'sidecar.connected':
       return row('Connected to the ears', '', 'good')
     case 'sidecar.idle_shutdown':
@@ -308,6 +310,14 @@ export function describe(e: ConsoleEntry): ConsoleRow {
       return row('Restarting the ears', join(str(d.reason), ms(d.delayMs)), 'warn')
     case 'app.crash':
       return row(`Crash caught: ${str(d.message)}`, str(d.kind), 'bad')
+    case 'perf.stall':
+      return row(`The app's ${str(d.proc)} process froze for ${ms(d.ms)}`, '', 'warn')
+    case 'perf.unresponsive':
+      return row('The window stopped responding', str(d.proc), 'bad')
+    case 'perf.responsive':
+      return row('The window is responding again', str(d.proc), 'good')
+    case 'perf.tick':
+      return row('Performance sample', join(`main loop worst ${ms(d.mainLagMaxMs)}`, Array.isArray(d.procs) ? `${d.procs.length} processes` : ''), 'dim', { noisy: true })
     case 'explore.start':
       return d.goal !== undefined ? row(`Explorer goal: ${quote(d.goal, 200)}`, join(model(d.model), d.mayEdit ? 'may edit files' : 'read-only', `up to ${str(d.maxSteps)} steps, ${ms(d.budgetMs)}`), 'accent') : row('Explorer started', model(d.model), 'dim', { noisy: true })
     case 'explore.step':

@@ -48,6 +48,7 @@ Every line has `t` (ISO time), `sid` (session), usually `turn`, and `ev`. Prefix
 | `tts.sentence` | speaker | `{seq, kind, chars, ms, firstByteMs, attempts, outcome: ok|skip|fallback, engine}` |
 | `playback.*` | renderer via agent | `started{seq, kind}`, `finished{seq}`, `drained{chunks}` |
 | `sidecar.*` | process supervisor | `spawn`, `connected{port, retries}`, `buffer_flushed{frames, ms}`, `ws_close{code, processAlive, stale?}` (`stale` = a socket the app had already replaced; ignored), `heartbeat_lost{missed, reason?}`, `suspect_hang{reason: gpu_oom}` (the ears printed a CUDA out-of-memory error: pinged at once, restarted if no pong in 4 s; restarts end the whole process tree, since a venv python.exe is only a launcher), `restart{delayMs, reason?}` (`asr_broken` = the ears reloaded the speech model, kept failing, and exited with code 4), `idle_shutdown`, `exit{code}`, `handler_error{event}` (an exception inside the app's handler for a sidecar event, logged with its stack in errors.log) |
+| `perf.*` | main | `stall{proc: main, ms}` (the main event loop was blocked over 250 ms), `unresponsive{proc: renderer}` / `responsive` (Electron's "window not responding"), `tick{mainLagMaxMs, mainLagP99Ms, procs[{type, pid, cpu, memMB}]}` every 5 s with `VA_PERF=1`. Renderer stalls are `renderer:perf renderer stalled N ms` lines in app.log. `sidecar.pid{pid}` follows `sidecar.spawn`. See "Whole-PC freezes" below. |
 | `app.crash` | main process | `{kind: uncaughtException|unhandledRejection, message, stack}` — the app keeps running; the user gets one toast |
 | `session.*` | | `start`, `select`, `summary{turns, latency{p50,p95}…}` |
 | `settings.changed` | | `{changed: {'endpoint.prerollMs': 1000, …}}` |
@@ -170,6 +171,21 @@ app (or a second copy of this one) holds the output device, or the selected outp
 **"It goes quiet during searches."** Between `turn.tool_start` and `turn.tool_end` there should be a
 `turn.filler kind=lead-in` and, past `speech.fillerAfterMs`, `kind=continuation`. If there is none,
 fillers are off in Behaviour or `fillerMinGapMs` suppressed the lead-in.
+
+## Whole-PC freezes
+
+"The mouse sticks for a couple of frames while voice is on." One app's UI thread cannot freeze the whole
+machine; GPU memory, RAM, the disk or a driver can. Run the freeze logger
+([scripts/freezelog/README.md](../scripts/freezelog/README.md)): `scripts\freezelog\start.ps1`, reproduce,
+`scripts\freezelog\stop.ps1`, then read `.freezelog\<time>\report.md`. It lines each stall (a desktop frame
+gap of 50 ms or more, a late timer, a late sample) up with VRAM, RAM, paging, disk, per-process GPU use, the
+app's own trace and Windows' driver/hardware events.
+
+- `ear.stats.gpuMiB` is the whole card's VRAM in use. If it climbs turn after turn to the card's size, the ears'
+  GPU memory pool is growing (the report's `ear[vram=…]` column shows the ears' own share).
+- `renderer:playback seq N scheduled … ms after it arrived` now says why: `queued behind the Windows voice`
+  (it waited while the fallback voice spoke, e.g. while Kokoro loaded), `decoding was slow`, or `the UI thread is
+  busy`. Only the last one is a starved renderer.
 
 ## Turn-taking analysis and the tuning advisor
 

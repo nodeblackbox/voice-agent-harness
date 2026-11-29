@@ -37,6 +37,7 @@ import { LinearClient } from '@core/linear/client'
 import { testPlaybook } from '@core/playbooks/test-run'
 import { usesJev } from '@core/playbooks/schema'
 import { DiagramService } from './services/diagrams'
+import { startPerfWatch } from './services/perfWatch'
 import { firstRunRoots } from '@core/explore/roots'
 import { setupTraining } from './training'
 
@@ -600,6 +601,14 @@ ${fetchedList.text}`
   win.on('closed', () => {
     win = null
   })
+  // freeze diagnosis (docs/DEBUGGING.md "Whole-PC freezes"): main-loop stalls always, per-process ticks with VA_PERF=1
+  startPerfWatch({
+    trace: (ev, data) => trace({ ev, sid: agent.currentSessionId, ...data }),
+    tick: !!process.env.VA_PERF,
+    metrics: () => app.getAppMetrics().map((m) => ({ type: m.type, pid: m.pid, cpu: Math.round(m.cpu.percentCPUUsage), memMB: Math.round(m.memory.privateBytes ?? m.memory.workingSetSize) >> 10 }))
+  })
+  win.webContents.on('unresponsive', () => trace({ ev: 'perf.unresponsive', sid: agent.currentSessionId, proc: 'renderer' }))
+  win.webContents.on('responsive', () => trace({ ev: 'perf.responsive', sid: agent.currentSessionId, proc: 'renderer' }))
 
   // The ears hold Parakeet on the GPU and several GB of RAM, so they are only started when the
   // microphone is actually wanted. Typed chat never needs them.

@@ -11,6 +11,8 @@ export interface QueuedChunk<B> {
   emittedAt?: number
   /** Renderer clock when the chunk arrived, to spot a starved main thread. */
   receivedAt?: number
+  /** Renderer clock when it was decoded and queued: arrival -> decoded is decode time, decoded -> scheduled is waiting. */
+  decodedAt?: number
 }
 
 export class ChunkQueue<B = unknown> {

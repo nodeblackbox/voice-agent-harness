@@ -1,0 +1,44 @@
+# Freeze logger
+
+For "the whole PC stutters when voice is on". It records what the machine was doing every second from
+**outside** the app, so it keeps writing if the app hangs, and lines that up with the app's own trace.
+
+```powershell
+scripts\freezelog\start.ps1      # minimised window; writes .freezelog\<time>\samples.jsonl
+# ... use the app until it stutters (voice on, talk over it, carry on talking) ...
+scripts\freezelog\stop.ps1       # stops it and writes .freezelog\<time>\report.md
+```
+
+Optional: start the app with `$env:VA_PERF = '1'` to add a `perf.tick` to the trace every 5 s (main-loop delay
+and Electron's per-process CPU and memory). Main-loop stalls (`perf.stall`), "window not responding"
+(`perf.unresponsive`) and renderer stalls (`renderer:perf` in app.log) are always recorded.
+
+## What one line holds
+
+`t`, `dtMs`/`lateMs` (the sampler woke late = the machine stalled), `probe.frameGapMs` (longest gap between
+desktop frames in that second, from DwmFlush: 17 ms is normal at 60 Hz, 50 ms is two frames lost, the mouse
+"sticking"), `probe.timerMs` (worst oversleep of a 10 ms timer), `cpu` (total, DPC, interrupt, busiest core),
+`mem` (available, commit, paging, hard faults), `disk` (busy, queue, ms per I/O), `gpu` (NVML utilisation, VRAM,
+clocks, power, throttle reasons; Windows' per-engine use), `app` (the app's processes, labelled electron-main,
+renderer, gpu-process, audio, utility, ear, mouth, searxng, with CPU, private and working-set memory, I/O, hard
+faults, GPU % and dedicated VRAM) and `top` (the five biggest processes by CPU, memory, I/O, GPU, VRAM and hard
+faults).
+
+`report.md` lists every stall with the 10 seconds around it, what rose against the seconds before, the app's
+trace events and Windows events (display driver resets 4101/nvlddmkm, WHEA, resource exhaustion, app hangs,
+live kernel events) in that window, and a table of how often each suspect held in stall seconds vs the rest.
+
+## Cost
+
+About 3% of one CPU core (0.2% of a 16-thread machine), 35 ms of work per second, one small JSON line
+(about 3 KB) per second: roughly 10 MB an hour. Everything comes from one `NtQuerySystemInformation` call,
+Windows performance counters (PDH) and NVML; it opens no process handles except once per new Python or
+Electron process to read its command line. The probe process wakes 100 times a second for the timer and
+once per desktop frame.
+
+## Removing it
+
+Delete `scripts/freezelog/` and `.freezelog/`. The in-app part is `src/main/services/perfWatch.ts`,
+`src/renderer/src/lib/perfWatch.ts` and the two lines that start them (`src/main/index.ts`, `src/renderer/src/main.tsx`).
+
+Needs Python 3.10+ with `psutil` (the sidecar venv has it); `nvidia-ml-py` for the NVML part.

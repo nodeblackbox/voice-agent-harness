@@ -43,6 +43,8 @@ extra_keys.env
 samples/
 voices.html
 openrouter_models.json
+# freeze-logger runs (scripts/freezelog)
+.freezelog/
 # browser-automation captures from checking the UI
 .playwright-mcp/
 # Claude Code's local state and settings
