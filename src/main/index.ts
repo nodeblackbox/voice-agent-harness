@@ -759,6 +759,17 @@ ${fetchedList.text}`
         })
     }, Number(process.env.VA_VIEW_DELAY ?? 12000) + 1200)
   }
+  if (isDev && process.env.VA_PROBE) {
+    // VA_PROBE="<js expression>": log its JSON value at each delay in VA_PROBE_AT (ms after load, comma-separated),
+    // e.g. icon positions before and after VA_HOVER opens the rail
+    for (const at of (process.env.VA_PROBE_AT ?? '15000').split(',').map(Number)) {
+      setTimeout(() => {
+        void win?.webContents
+          .executeJavaScript(`JSON.stringify((() => (${process.env.VA_PROBE}))())`)
+          .then((r) => log('devtools', `probe@${at}: ${String(r)}`), (e) => log('devtools', `probe@${at} failed: ${String(e)}`))
+      }, at)
+    }
+  }
   if (isDev && process.env.VA_MIC) {
     // press the Voice button from outside to exercise the real getUserMedia -> worklet -> sidecar path
     const press = (): void => {

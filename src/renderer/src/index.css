@@ -309,6 +309,12 @@ input[type='range'] {
 
 /* left rail: hover lifts a row (the active one keeps its own look) */
 .va-rail-row:not([aria-current]):hover {
-  background: var(--va-surface) !important;
   color: var(--va-text) !important;
 }
+.va-rail-row:not([aria-current]):hover .va-rail-bg {
+  background: var(--va-surface) !important;
+}
+.va-rail-row:focus-visible { outline: none; }
+.va-rail-row:focus-visible .va-rail-bg { box-shadow: inset 0 0 0 1.5px var(--va-violet) !important; }
+.va-rail-list { scrollbar-width: none; }
+.va-rail-list::-webkit-scrollbar { display: none; }
