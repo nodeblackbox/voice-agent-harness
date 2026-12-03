@@ -2,7 +2,7 @@ import type { DiagramCheck, DiagramDoc, DiagramSummary } from '@shared/diagram'
 import type { ConsoleEntry } from '@shared/console'
 import type { SessionUsage } from '@shared/usage'
 import type { LinearBoard, LinearIssueCreate, LinearIssueDetail, LinearIssuePatch } from '@shared/linear'
-import type { CcAccount, CcAnswer, CcEffort, CcEvent, CcExternal, CcFile, CcFileContent, CcFileSaved, CcMode, CcResult, CcSession } from '@shared/claude'
+import type { CcAccount, CcAnswer, CcEffort, CcEvent, CcExternal, CcFile, CcFileContent, CcFileSaved, CcMode, CcResult, CcSession, CcUsage } from '@shared/claude'
 import type {
   KeyName,
   PlaybookEvalResult,
@@ -249,6 +249,8 @@ export interface VoiceAgentApi {
     pickFolder(): Promise<string | null>
     /** Who sessions run as (asked of the CLI, no usage); `fresh` skips the cached answer. */
     account(fresh?: boolean): Promise<CcAccount>
+    /** Today's Claude Code usage on this computer and the plan's limit windows. */
+    usage(fresh?: boolean): Promise<CcUsage>
   }
   /** Settings > PC access: the folders the agent's read-only pc_* tools may look in. */
   explore: {

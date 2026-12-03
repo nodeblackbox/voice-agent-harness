@@ -189,3 +189,36 @@ export type CcAnswer =
   | { kind: 'deny'; reason?: string }
 
 export type CcResult<T = object> = ({ ok: true } & T) | { ok: false; error: string }
+
+/** One plan rate-limit window: how much is used (0-100) and when it resets. */
+export interface CcPlanWindow {
+  used: number
+  resetsAt?: string
+}
+
+/** What Claude Code (every session on this computer, not only this app's) used today. */
+export interface CcDayUsage {
+  /** Local day, YYYY-MM-DD. */
+  day: string
+  /** Model replies (API responses). */
+  replies: number
+  sessions: number
+  /** Tokens the models wrote. */
+  output: number
+  /** Tokens the models read: new input, cache writes and cache reads. */
+  input: number
+  cacheRead: number
+  byModel: Array<{ model: string; replies: number; output: number; input: number }>
+  byProject: Array<{ project: string; replies: number; output: number; input: number }>
+  /** Replies per local hour, 0-23. */
+  hours: number[]
+}
+
+export interface CcUsage {
+  /** Plan windows (subscription only); absent with an API key or when the CLI could not say. */
+  plan?: { fiveHour?: CcPlanWindow; week?: CcPlanWindow; weekOpus?: CcPlanWindow; weekSonnet?: CcPlanWindow }
+  today: CcDayUsage
+  /** When this was read (ms). */
+  at: number
+  error?: string
+}

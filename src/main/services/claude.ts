@@ -4,12 +4,14 @@ import { Readable } from 'node:stream'
 import { extname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { BrowserWindow, dialog, net, shell } from 'electron'
-import type { CcAccount, CcResult, CcSession } from '@shared/claude'
+import type { CcAccount, CcResult, CcSession, CcUsage } from '@shared/claude'
 import type { Settings } from '@shared/types'
 import { resolveInside } from '@core/claude/files'
 import { parseProjectFilePath } from '@shared/projects'
 import { ClaudeSessionManager } from '@core/claude/manager'
-import { realAccount, realHistory, realSdk } from '@core/claude/sdk'
+import { realAccount, realHistory, realPlanUsage, realSdk } from '@core/claude/sdk'
+import { dailyUsage } from '@core/claude/usage'
+import { homedir } from 'node:os'
 import { parseEvents, serializeEvents } from '@core/claude/persist'
 import { log, logError } from './log'
 import { parseRange } from './range'
@@ -38,6 +40,7 @@ export class ClaudeService {
   private saveTimer: ReturnType<typeof setTimeout> | null = null
   private latest: CcSession[] = []
   private who: Promise<CcAccount> | null = null
+  private usageAsk: { at: number; p: Promise<CcUsage> } | null = null
 
   constructor(userData: string, private settings: () => Settings, private projectRoot?: (id: string) => string | undefined) {
     this.file = join(userData, 'claude-sessions.json')
@@ -80,6 +83,23 @@ export class ClaudeService {
       })
     }
     return this.who
+  }
+
+  /**
+   * Today's Claude Code usage on this computer (all sessions, from their transcripts) and the plan's limit windows.
+   * Kept for a minute unless asked fresh: the plan check starts a CLI process.
+   */
+  usage(fresh = false): Promise<CcUsage> {
+    if (this.usageAsk && !fresh && Date.now() - this.usageAsk.at < 60_000) return this.usageAsk.p
+    const root = this.settings().claude.workspaceRoot
+    mkdirSync(root, { recursive: true })
+    const p = Promise.all([dailyUsage(join(homedir(), '.claude', 'projects')), realPlanUsage(root)]).then(([today, plan]) => {
+      if (plan.error) log('claude', `plan usage: ${plan.error}`)
+      return { today, plan: plan.plan, error: plan.error, at: Date.now() }
+    })
+    this.usageAsk = { at: Date.now(), p }
+    p.catch(() => { this.usageAsk = null })
+    return p
   }
 
   /** Native folder picker for "work in this folder", starting in the workspace root. */

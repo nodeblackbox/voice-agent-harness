@@ -10,6 +10,7 @@ import { keyedProviders, useStore } from '../state/store'
 import { statusColor, statusLabel, waitingOnUser } from '../state/claude'
 import { Btn, Card, Dot, Empty, Page, SectionTitle, Select, Tag, TextInput, Toggle } from '../components/primitives'
 import { AccountBadge, costNote, useClaudeAccount } from './claude/Account'
+import { UsageCard } from './claude/Usage'
 import { Activity as ActivityFeed } from './claude/Activity'
 import { Browse } from './claude/Browse'
 import { ClaudeMark, CLAUDE_ORANGE } from './claude/ClaudeMark'
@@ -757,6 +758,7 @@ export function ClaudeView() {
           </span>
         </div>
         <AccountBadge {...who} />
+        <UsageCard />
         {sessions.length > 0 && (
           <div className="flex items-center gap-3 px-1 text-xs" style={{ color: T.text3 }}>
             <span>{sessions.length} total</span>

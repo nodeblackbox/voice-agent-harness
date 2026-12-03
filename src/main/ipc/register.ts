@@ -267,6 +267,7 @@ export function registerIpc(d: IpcDeps): void {
   h(IPC.claudeFolders, () => d.claude.manager.folders())
   h(IPC.claudePickFolder, () => d.claude.pickFolder())
   h(IPC.claudeAccount, (_e, fresh?: boolean) => d.claude.account(!!fresh))
+  h(IPC.claudeUsage, (_e, fresh?: boolean) => d.claude.usage(!!fresh))
   h(IPC.explorePickFolder, async () => {
     const win = d.win()
     const opts = { title: 'Choose a folder the assistant may read', properties: ['openDirectory' as const] }

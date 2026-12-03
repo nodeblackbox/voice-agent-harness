@@ -151,7 +151,8 @@ const api: VoiceAgentApi = {
     attach: (x) => invoke(IPC.claudeAttach, x),
     folders: () => invoke(IPC.claudeFolders),
     pickFolder: () => invoke(IPC.claudePickFolder),
-    account: (fresh) => invoke(IPC.claudeAccount, fresh)
+    account: (fresh) => invoke(IPC.claudeAccount, fresh),
+    usage: (fresh) => invoke(IPC.claudeUsage, fresh)
   },
   explore: {
     pickFolder: () => invoke(IPC.explorePickFolder),
