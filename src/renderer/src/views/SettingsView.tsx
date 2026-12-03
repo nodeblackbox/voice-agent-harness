@@ -20,6 +20,7 @@ import { Btn, Card, Dot, Page, Row, Select, TextInput, Toggle } from '../compone
 import { listDevices, type DeviceLists } from '../audio/devices'
 import { McpSection } from './settings/McpSection'
 import { PcAccess } from './settings/PcAccess'
+import { ThinkingSection } from './settings/ThinkingSection'
 import { TuningSection } from './settings/TuningSection'
 import { VoiceOutput } from './settings/VoiceOutput'
 
@@ -382,6 +383,7 @@ export function SettingsView() {
         <VoiceOutput />
         <VoiceInput />
         <Behaviour />
+        <ThinkingSection />
         <TuningSection />
         <ContextSection />
         <Providers />

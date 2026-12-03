@@ -214,6 +214,8 @@ export function describe(e: ConsoleEntry): ConsoleRow {
       return row(`Reply failed: ${str(d.message)}`, '', 'bad')
     case 'turn.dropped':
       return row('Ignored what was heard', str(d.reason).replace(/-/g, ' '), 'dim')
+    case 'turn.thinking':
+      return row(`Thinking harder: ${str(d.reason)}`, join(str(d.model), str(d.effort) && `${str(d.effort)} effort`), 'plain')
     case 'turn.mergeable':
       return row('That sounded unfinished: waiting to see if you carry on', join(str(d.reason), ms(d.windowMs)), 'dim')
     case 'turn.continuation':

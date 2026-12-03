@@ -5,14 +5,14 @@ import { Dot } from '../primitives'
 import { VoiceBars } from '../VoiceBars'
 import { truncate } from '../../lib/format'
 
-function describe(state: AgentState, toolLabel: string | null, micMuted: boolean): { text: string; color: string; kind: 'mic' | 'output' | 'pulse' | 'spin' | 'dot' } {
+function describe(state: AgentState, toolLabel: string | null, micMuted: boolean, thinking: string | null): { text: string; color: string; kind: 'mic' | 'output' | 'pulse' | 'spin' | 'dot' } {
   switch (state) {
     case 'listening':
       return micMuted ? { text: 'Muted', color: T.red, kind: 'dot' } : { text: 'Listening', color: T.cyan, kind: 'mic' }
     case 'user_speaking':
       return { text: 'Hearing you', color: T.cyan, kind: 'mic' }
     case 'thinking':
-      return { text: 'Thinking', color: T.violet, kind: 'pulse' }
+      return { text: thinking ? 'Thinking it through' : 'Thinking', color: T.violet, kind: 'pulse' }
     case 'tool':
       return { text: toolLabel ?? 'Working', color: T.violet, kind: 'spin' }
     case 'speaking':
@@ -29,13 +29,16 @@ export function StateIndicator({
   toolLabel,
   toolSummary,
   services,
-  micMuted = false
+  micMuted = false,
+  thinking = null
 }: {
   state: AgentState
   toolLabel: string | null
   toolSummary?: string | null
   services: Partial<Record<string, ServiceStatus>>
   micMuted?: boolean
+  /** Why this turn is thinking harder (null: a normal turn). */
+  thinking?: string | null
 }) {
   const warming = Object.values(services).find((s) => s && (s.state === 'starting' || s.state === 'reconnecting'))
   if (warming && (state === 'idle' || state === 'listening')) {
@@ -47,7 +50,7 @@ export function StateIndicator({
       </span>
     )
   }
-  const d = describe(state, toolLabel, micMuted)
+  const d = describe(state, toolLabel, micMuted, thinking)
   const tint = state === 'idle' ? 'transparent' : `${alpha(d.color, 10)}`
   return (
     <span className="inline-flex items-center gap-2 rounded-full px-2.5 py-1 text-xs" style={{ background: tint, color: d.color, maxWidth: 360 }}>
@@ -56,6 +59,7 @@ export function StateIndicator({
       {d.kind === 'spin' && <Loader2 size={12} className="va-spin" />}
       {d.kind === 'dot' && <Dot color={d.color} />}
       <span className="shrink-0">{d.text}</span>
+      {state === 'thinking' && thinking && <span className="truncate" style={{ color: T.text2 }}>{thinking}</span>}
       {state === 'tool' && toolSummary && (
         <span className="truncate" style={{ color: T.text2 }}>
           {truncate(toolSummary, 48)}

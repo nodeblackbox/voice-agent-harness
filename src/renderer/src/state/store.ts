@@ -25,6 +25,7 @@ import type { CcEvent, CcSession } from '@shared/claude'
 import { playback, type Speaking } from '../audio/playback'
 import { applyClaudeEvent } from './claude'
 import { cue } from '../audio/cue'
+import { thinkingSound } from '../audio/thinkingSound'
 import type { ChunkText } from '../lib/spoken'
 import { listDevices, pickDefaults } from '../audio/devices'
 import { rlog } from '../lib/rlog'
@@ -80,6 +81,8 @@ interface Store {
   activeSessionId: string | null
   messages: ChatMessage[]
   agentState: AgentState
+  /** Why the current turn is thinking harder; null when it is not. */
+  thinkingReason: string | null
   services: Partial<Record<ServiceName, ServiceStatus>>
   /** The automatic Edge route (pushed by main whenever it re-checks). */
   edgeRoute: EdgeRouteState | null
@@ -166,6 +169,7 @@ export const useStore = create<Store>((set, get) => ({
   activeSessionId: null,
   messages: [],
   agentState: 'idle',
+  thinkingReason: null,
   services: {},
   edgeRoute: null,
   slowVoice: null,
@@ -214,6 +218,13 @@ export const useStore = create<Store>((set, get) => ({
       switch (e.type) {
         case 'state':
           set({ agentState: e.state, partial: e.state === 'user_speaking' ? get().partial : '' })
+          // the thinking loop lasts until the first words (or anything else that ends the wait)
+          if (e.state !== 'thinking' && e.state !== 'tool') { thinkingSound.stop(); set({ thinkingReason: null }) }
+          break
+        case 'thinking':
+          set({ thinkingReason: e.on ? (e.reason ?? 'thinking') : null })
+          if (e.on) void thinkingSound.start(get().settings?.thinking?.sound ?? 'heartbeat')
+          else thinkingSound.stop()
           break
         case 'service':
           set({ services: { ...get().services, [e.status.name]: e.status } })
@@ -264,7 +275,8 @@ export const useStore = create<Store>((set, get) => ({
           break
         case 'cue':
           set({ cueOn: e.on })
-          if (e.on && get().settings?.behaviour.loadingSound !== false) cue.start()
+          // the thinking loop already says "working on it"
+          if (e.on && get().settings?.behaviour.loadingSound !== false && !thinkingSound.on) cue.start()
           else cue.stop()
           break
         case 'memory-confirm':

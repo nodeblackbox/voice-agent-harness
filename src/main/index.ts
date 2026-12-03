@@ -731,7 +731,7 @@ ${fetchedList.text}`
           const want = JSON.stringify(label.trim())
           void win?.webContents
             .executeJavaScript(
-              `(() => { const all = [...document.querySelectorAll('button, [role="button"], [role="tab"]')]; const t = (e) => e.textContent.trim(); const b = all.find((e) => t(e) === ${want}) ?? all.find((e) => t(e).startsWith(${want})); if (!b) return 'not-found'; b.click(); return 'clicked' })()`
+              `(() => { const all = [...document.querySelectorAll('button, [role="button"], [role="tab"]')]; const t = (e) => e.textContent.trim(); const b = all.find((e) => t(e) === ${want}) ?? all.find((e) => t(e).startsWith(${want})) ?? all.find((e) => e.getAttribute('aria-label') === ${want}); if (!b) return 'not-found'; b.click(); return 'clicked' })()`
             )
             .then((r) => log('devtools', `click ${label.trim()}: ${String(r)}`))
         }, Number(process.env.VA_VIEW_DELAY ?? 12000) + 500 + i * 700)

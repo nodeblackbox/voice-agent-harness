@@ -36,7 +36,8 @@ import { claudeContextBlock, claudeTools } from './tools/claude'
 import type { ClaudeSessionManager } from './claude/manager'
 import { writeHandoff } from './claude/handoff'
 import type { CcSession } from '@shared/claude'
-import { DEFAULT_HANDOFF } from '@shared/types'
+import { DEFAULT_HANDOFF, DEFAULT_THINKING, type BrainSettings } from '@shared/types'
+import { shouldThink } from './turn/thinking'
 import { skillsBlock } from './prompts/skills'
 import { Speaker } from './speech/speaker'
 import { LatencyEstimate, firstChunkWords } from './speech/pace'
@@ -859,8 +860,17 @@ export class Agent {
     // the configured model when its provider has a key, else a model from a provider that does (the runner reports
     // the no-key case itself in the reply; the toasts below say it once rather than every turn)
     const resolved = resolveModel(settings.modelId, this.deps.keys)
-    const model = resolved?.model ?? findModel(settings.modelId) ?? findModel('anthropic:claude-haiku-4-5')!
+    const usual = resolved?.model ?? findModel(settings.modelId) ?? findModel('anthropic:claude-haiku-4-5')!
     this.noticeModelChoice(resolved)
+    // thinking turns: the thinking model when it has a key (else the usual one) with more reasoning effort, and a sound
+    const thinking = { ...DEFAULT_THINKING, ...(settings.thinking ?? {}) }
+    const thought = shouldThink(text, thinking.mode)
+    const thinker = thought.think && thinking.model ? findModel(thinking.model) : undefined
+    const model = thinker && this.deps.keys.keysFor(thinker.provider).length ? thinker : usual
+    if (thought.think) {
+      this.tr('turn.thinking', { reason: thought.reason, model: model.id, effort: thinking.effort })
+      this.deps.emit({ type: 'thinking', on: true, reason: thought.reason })
+    }
     const chosenFallback = findModel(settings.fallbackModelId) ?? null
     const fallback = chosenFallback && this.deps.keys.keysFor(chosenFallback.provider).length ? chosenFallback : null
     // the chosen backup, then Claude Haiku 5.5 as a last resort when there's an Anthropic key: fast, cheap and roomy,
@@ -868,7 +878,7 @@ export class Agent {
     const lastResort = this.deps.keys.keysFor('anthropic').length ? findModel(DEFAULT_FALLBACK_MODEL_ID) : undefined
     const named = [fallback, lastResort].filter((m): m is NonNullable<typeof m> => !!m)
     // then one model from every other keyed provider: a stale or rejected key on one provider is not the end of the turn
-    const fallbacks = [...named, ...spareModels(this.deps.keys, [model.provider, ...named.map((m) => m.provider)])]
+    const fallbacks = [...(model !== usual ? [usual] : []), ...named, ...spareModels(this.deps.keys, [model.provider, ...named.map((m) => m.provider)])]
     const tools = this.tools(settings, model)
     const memory = this.memoryBlock(text, settings)
     const playbooks = await this.playbooksFor(text, via, settings, jevTurn)
@@ -985,14 +995,17 @@ export class Agent {
       format: style.format,
       speaker,
       speech: this.speechFor(settings, engine),
-      brain: settings.brain,
+      brain: thought.think ? thinkingBrain(settings.brain, thinking.effort) : settings.brain,
       fillerEnabled: settings.behaviour.fillerBeforeTools && speakThisTurn,
-      firstTokenTimeoutMs: settings.brain.firstTokenTimeoutMs,
+      // thinking models are silent while they reason: don't give up on them for being slow to start
+      firstTokenTimeoutMs: thought.think ? Math.max(settings.brain.firstTokenTimeoutMs, 30_000) : settings.brain.firstTokenTimeoutMs,
       stallTimeoutMs: settings.brain.stallTimeoutMs,
       toolStallTimeoutMs: settings.brain.toolStallTimeoutMs,
       // the explorer works on a goal for up to its own time cap; give it that, and a little to hand the answer back
       toolStallMsFor: (name) => (name === 'pc_explore' ? EXPLORER_MAX_MS + 5000 : undefined),
       onDelta: (delta) => {
+        // a reply that will not be spoken: its first words end the wait
+        if (thought.think && !speakThisTurn && !assistant.text && delta.trim()) this.deps.emit({ type: 'thinking', on: false })
         assistant.text += delta
         this.upsert(assistant)
       },
@@ -1071,6 +1084,7 @@ export class Agent {
         }
       }
       this.deps.emit({ type: 'cue', on: false })
+    this.deps.emit({ type: 'thinking', on: false })
       this.deps.ears.agentThinking(false)
       await speaker.finish()
       if (this.turn !== turn) return
@@ -1128,6 +1142,7 @@ export class Agent {
     this.deps.ears.agentSpeaking(false)
     this.deps.ears.agentThinking(false)
     this.deps.emit({ type: 'cue', on: false })
+    this.deps.emit({ type: 'thinking', on: false })
     this.sm.done()
     this.deps.emit({ type: 'context', snapshot: this.snapshot() })
     this.pumpAnnouncements()
@@ -1158,6 +1173,7 @@ export class Agent {
     t.controller.abort()
     this.deps.cancelAudio(t.id)
     this.deps.emit({ type: 'cue', on: false })
+    this.deps.emit({ type: 'thinking', on: false })
     this.deps.emit({ type: 'duck', gain: 1 })
     this.deps.ears.agentSpeaking(false)
     this.deps.ears.agentThinking(false)
@@ -1979,4 +1995,9 @@ export class Agent {
     this.tr('ui.toast', { kind, text })
     this.deps.emit({ type: 'toast', toast: { id: crypto.randomUUID(), kind, text } })
   }
+}
+
+/** Reasoning effort raised for a thinking turn, on whichever provider the turn runs. */
+function thinkingBrain(b: BrainSettings, effort: 'medium' | 'high'): BrainSettings {
+  return { ...b, claudeEffort: effort, openaiReasoningEffort: effort, groqReasoningEffort: effort }
 }

@@ -646,6 +646,20 @@ export interface LocationSettings {
   manual: string
 }
 
+export type ThinkingMode = 'off' | 'auto' | 'on'
+export type ThinkingSound = 'heartbeat' | 'hum' | 'rise' | 'off'
+export interface ThinkingSettings {
+  /** off: never; auto: when a message asks for it or looks like it needs it; on: every turn. */
+  mode: ThinkingMode
+  /** Model for thinking turns (a chat model id); empty = the usual model with more effort. */
+  model: string
+  /** Reasoning effort on thinking turns, for models that take one. */
+  effort: 'medium' | 'high'
+  /** Loop played from the start of a thinking turn until its first words. */
+  sound: ThinkingSound
+}
+export const DEFAULT_THINKING: ThinkingSettings = { mode: 'auto', model: '', effort: 'high', sound: 'heartbeat' }
+
 export interface HandoffSettings {
   enabled: boolean
   /** Model that writes the brief (a chat model id); empty = the model the voice turn runs on. */
@@ -719,6 +733,8 @@ export interface Settings {
   mcp: { enabled: boolean }
   claude: ClaudeSettings
   explore: ExploreSettings
+  /** Think harder on some turns (another model or more effort), with a sound while it does. */
+  thinking?: ThinkingSettings
 }
 
 export interface KeyStatus {
@@ -805,6 +821,8 @@ export type AgentEvent =
   | { type: 'metrics'; turnId: string; metrics: TurnMetrics }
   | { type: 'duck'; gain: number }
   | { type: 'cue'; on: boolean }
+  /** A thinking turn started (reason) or ended: the renderer plays the thinking sound until the first words. */
+  | { type: 'thinking'; on: boolean; reason?: string }
   | { type: 'memory-confirm'; pending: PendingMemorySave | null }
   | { type: 'memory-changed' }
   /** A project (or its notes) was added or changed outside the Projects view, e.g. by voice. */

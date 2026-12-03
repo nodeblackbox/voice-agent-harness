@@ -37,6 +37,7 @@ export function ChatHeader() {
   const muted = useStore((s) => s.muted)
   const setMuted = useStore((s) => s.setMuted)
   const agentState = useStore((s) => s.agentState)
+  const thinking = useStore((s) => s.thinkingReason)
   const micMuted = useStore((s) => s.micMuted)
   const services = useStore((s) => s.services)
   const lastMetrics = useStore((s) => s.lastMetrics)
@@ -68,7 +69,7 @@ export function ChatHeader() {
         )}
       </div>
       <div className="flex items-center gap-1 shrink-0">
-        <StateIndicator state={agentState} toolLabel={toolLabel} toolSummary={toolSummary} services={services} micMuted={micMuted} />
+        <StateIndicator state={agentState} toolLabel={toolLabel} toolSummary={toolSummary} services={services} micMuted={micMuted} thinking={thinking} />
         <span className="text-xs ml-2 mr-1 inline-flex items-center gap-1.5" style={{ color: T.text3 }}>
           <Headphones size={12} />
           {voiceLabel(settings?.voice)}
