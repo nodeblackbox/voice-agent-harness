@@ -150,6 +150,8 @@ interface VoiceMeta {
   afterCut?: boolean
   /** Continue an existing user bubble (segments, merged fragments) instead of creating one. */
   reuseUserId?: string
+  /** Answering a message again after an empty interruption cut its reply (count so far). */
+  retries?: number
   parts?: number
   segments?: number
 }
@@ -184,6 +186,10 @@ interface ActiveTurn {
   ttsDroppedBefore: number
   /** This turn replays an interrupted reply from its cut sentence; no model call. */
   resume?: { kind: ResumeKind; heardBefore: string }
+  /** The message this turn answers (model turns only). */
+  user?: { id: string; text: string; via: 'voice' | 'text' }
+  /** How many times this message was answered again after an empty interruption. */
+  retries?: number
 }
 
 const words = (s: string): string[] => s.toLowerCase().match(/[a-z0-9']+/g) ?? []
@@ -209,6 +215,8 @@ const clip = (s: string, max: number): string => (s.length > max ? `${s.slice(0,
 
 /** A cut with an empty transcript resumes the reply at most this often per message (guards a self-cut loop). */
 const MAX_EMPTY_RESUMES = 2
+/** How long after a silent cut an empty interruption still re-answers the cut message. */
+const SILENT_CUT_RETRY_MS = 30_000
 /** Longer than the ears' longest utterance (2 min): past this an unanswered speech start is a lost end, not talking. */
 const STILL_TALKING_MAX_MS = 130_000
 /** A Jev answer asked at speech end is reused only by the turn that follows it promptly. */
@@ -262,6 +270,12 @@ export class Agent {
   private mergeable: { turnId: string; userMsgId: string; text: string; expiresAt: number; parts: number; reason: string; windowMs?: number } | null = null
   /** A fragment whose reply was cancelled; the next final is appended to it. */
   private mergePending: { userMsgId: string; text: string; parts: number; since: number } | null = null
+  /**
+   * A reply cut by a barge-in before it made a sound (the model was still thinking). If the "interruption" turns out
+   * to be nothing (an empty transcript: a cough, a click, its own echo), the message is answered again instead of
+   * being lost. Seen 2026-12-03: a long message cut 2.9 s in by 96 ms of noise, then silence until "hello, hello?".
+   */
+  private silentCut: { userMsgId: string; text: string; via: 'voice' | 'text'; at: number; retries: number } | null = null
   /** Segments of a long utterance that is still open. */
   private segmentBuffer: { userMsgId: string; texts: string[] } | null = null
   /** When the ears last said the user started talking, while no end has followed; null when they are quiet. */
@@ -527,6 +541,13 @@ export class Agent {
         void this.resumeReply(target, 'empty', '', 'voice', { asrMs, afterCut: true })
         return
       }
+      // ...or it cut a reply that had not started speaking: answer that message again
+      const cut = this.silentCut
+      if (meta.afterCut && cut && !this.turn && Date.now() - cut.at <= SILENT_CUT_RETRY_MS && cut.retries < MAX_EMPTY_RESUMES) {
+        this.tr('turn.retry', { reason: 'empty-after-silent-cut', retries: cut.retries + 1, chars: cut.text.length })
+        void this.handleInput(cut.text, cut.via, { asrMs, afterCut: true, reuseUserId: cut.userMsgId, retries: cut.retries + 1 })
+        return
+      }
       this.sm.blip()
       if (this.sm.state === 'thinking') this.sm.done()
       return
@@ -762,6 +783,7 @@ export class Agent {
   private async handleInput(text: string, via: 'voice' | 'text', voiceMeta: VoiceMeta = {}): Promise<void> {
     if (!text) return
     if (this.turn) this.cancelTurn('new-input')
+    this.silentCut = null
     this.stopReading()
     const settings = this.deps.settings()
     const turnId = crypto.randomUUID()
@@ -813,7 +835,9 @@ export class Agent {
       startedAt: Date.now(),
       speechEndAt: speechEnd?.at,
       ttsDroppedBefore: edgeTtsStats.droppedFrames,
-      ttsEngine: engine.name
+      ttsEngine: engine.name,
+      user: { id: user.id, text, via },
+      retries: voiceMeta.retries ?? 0
     }
     this.turn = turn
     this.sm.think()
@@ -1177,6 +1201,8 @@ export class Agent {
     this.deps.emit({ type: 'duck', gain: 1 })
     this.deps.ears.agentSpeaking(false)
     this.deps.ears.agentThinking(false)
+    // cut before it made a sound: kept so an empty interruption can answer it again (see silentCut)
+    if (reason === 'barge-in' && t.user && t.startedSeqs.size === 0) this.silentCut = { userMsgId: t.user.id, text: t.user.text, via: t.user.via, at: Date.now(), retries: t.retries ?? 0 }
     let a = t.assistant
     if (a && reason === 'continuation' && t.startedSeqs.size === 0) {
       // the user was still talking; nothing was heard, so the reply never happened
