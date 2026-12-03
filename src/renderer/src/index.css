@@ -306,3 +306,9 @@ input[type='range'] {
   transform: translateY(-2px);
   border-color: var(--va-border-stronger);
 }
+
+/* left rail: hover lifts a row (the active one keeps its own look) */
+.va-rail-row:not([aria-current]):hover {
+  background: var(--va-surface) !important;
+  color: var(--va-text) !important;
+}

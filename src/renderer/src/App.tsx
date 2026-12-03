@@ -2,7 +2,7 @@ import { useEffect } from 'react'
 import { Activity, AlignLeft, Bot, Brain, FolderKanban, MessageSquare, Settings, SquareKanban, SquareTerminal, Workflow, Zap } from 'lucide-react'
 import { T } from './theme'
 import { useStore, type View } from './state/store'
-import { IconBtn } from './components/primitives'
+import { NavRail, type NavItem } from './components/NavRail'
 import { Toasts } from './components/Toasts'
 import { ChatView } from './views/ChatView'
 import { ClaudeView } from './views/ClaudeView'
@@ -17,18 +17,19 @@ import { ConsoleView } from './views/ConsoleView'
 import { LinearView } from './views/LinearView'
 import { toggleListening } from './audio/voice'
 
-const NAV: Array<{ id: View; icon: typeof MessageSquare; label: string }> = [
-  { id: 'chat', icon: MessageSquare, label: 'Chat' },
-  { id: 'claude', icon: Bot, label: 'Claude Code' },
-  { id: 'prompts', icon: AlignLeft, label: 'Prompts' },
-  { id: 'skills', icon: Zap, label: 'Skills' },
-  { id: 'playbooks', icon: Workflow, label: 'Playbooks' },
-  { id: 'memory', icon: Brain, label: 'Memory' },
-  { id: 'projects', icon: FolderKanban, label: 'Projects' },
-  { id: 'linear', icon: SquareKanban, label: 'Linear board' },
-  { id: 'console', icon: SquareTerminal, label: 'Console (live log)' },
-  { id: 'diagnostics', icon: Activity, label: 'Diagnostics' }
+const NAV: Array<NavItem & { id: View }> = [
+  { id: 'chat', icon: MessageSquare, label: 'Chat', blurb: 'Talk or type to the agent' },
+  { id: 'claude', icon: Bot, label: 'Claude Code', blurb: 'Coding sessions working for you' },
+  { id: 'prompts', icon: AlignLeft, label: 'Prompts', blurb: 'Styles: how the agent speaks' },
+  { id: 'skills', icon: Zap, label: 'Skills', blurb: 'How it handles a kind of task' },
+  { id: 'playbooks', icon: Workflow, label: 'Playbooks', blurb: 'Triggers and step-by-step routines' },
+  { id: 'memory', icon: Brain, label: 'Memory', blurb: 'What it remembers, per project' },
+  { id: 'projects', icon: FolderKanban, label: 'Projects', blurb: 'Your folders, files and notes' },
+  { id: 'linear', icon: SquareKanban, label: 'Linear board', blurb: 'Issues and tasks on the board' },
+  { id: 'console', icon: SquareTerminal, label: 'Console', blurb: 'Live log of what it is doing' },
+  { id: 'diagnostics', icon: Activity, label: 'Diagnostics', blurb: 'Turn-by-turn timings and costs' }
 ]
+const SETTINGS_ITEM: NavItem = { id: 'settings', icon: Settings, label: 'Settings', blurb: 'Voice, models, keys and more' }
 
 export default function App() {
   const ready = useStore((s) => s.ready)
@@ -57,24 +58,21 @@ export default function App() {
 
   return (
     <div className="flex h-screen w-full overflow-hidden" style={{ background: T.bg, color: T.text }}>
-      <nav className="flex flex-col items-center py-3 gap-1" style={{ width: 48, background: T.rail, borderRight: `1px solid ${T.border}` }}>
-        {NAV.map((n) => (
-          <div key={n.id} className="relative">
-            <IconBtn icon={n.icon} label={n.label} active={view === n.id} onClick={() => setView(n.id)} />
-            {n.id === 'claude' && claudeWaiting > 0 && (
-              <span
-                aria-label={`${claudeWaiting} Claude Code session${claudeWaiting > 1 ? 's' : ''} waiting on you`}
-                className="absolute flex items-center justify-center rounded-full text-[10px] font-semibold"
-                style={{ top: 2, right: 2, minWidth: 15, height: 15, padding: '0 3px', background: T.amber, color: T.bg, pointerEvents: 'none' }}
-              >
-                {claudeWaiting}
-              </span>
-            )}
-          </div>
-        ))}
-        <div className="flex-1" />
-        <IconBtn icon={Settings} label="Settings" active={view === 'settings'} onClick={() => setView('settings')} />
-      </nav>
+      <NavRail
+        items={NAV}
+        footer={SETTINGS_ITEM}
+        active={view}
+        onPick={(id) => setView(id as View)}
+        badge={(id) => id === 'claude' && claudeWaiting > 0 && (
+          <span
+            aria-label={`${claudeWaiting} Claude Code session${claudeWaiting > 1 ? 's' : ''} waiting on you`}
+            className="absolute flex items-center justify-center rounded-full text-[10px] font-semibold"
+            style={{ top: 2, left: 22, minWidth: 15, height: 15, padding: '0 3px', background: T.amber, color: T.bg, pointerEvents: 'none' }}
+          >
+            {claudeWaiting}
+          </span>
+        )}
+      />
 
       {!ready ? (
         <div className="flex-1 flex items-center justify-center text-sm" style={{ color: T.text3 }}>

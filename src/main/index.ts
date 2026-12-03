@@ -747,6 +747,18 @@ ${fetchedList.text}`
       }, Number(process.env.VA_VIEW_DELAY ?? 12000) + 800)
     }
   }
+  if (isDev && process.env.VA_HOVER) {
+    // VA_HOVER="nav[aria-label=Views]": move the real mouse onto the first element matching that CSS selector (hover states)
+    setTimeout(() => {
+      const sel = JSON.stringify(process.env.VA_HOVER)
+      void win?.webContents
+        .executeJavaScript(`(() => { const el = document.querySelector(${sel}); if (!el) return null; const r = el.getBoundingClientRect(); return { x: Math.round(r.left + Math.min(20, r.width / 2)), y: Math.round(r.top + r.height / 2) } })()`)
+        .then((p: { x: number; y: number } | null) => {
+          if (p) win?.webContents.sendInputEvent({ type: 'mouseMove', x: p.x, y: p.y })
+          log('devtools', `hover ${process.env.VA_HOVER}: ${p ? `${p.x},${p.y}` : 'not-found'}`)
+        })
+    }, Number(process.env.VA_VIEW_DELAY ?? 12000) + 1200)
+  }
   if (isDev && process.env.VA_MIC) {
     // press the Voice button from outside to exercise the real getUserMedia -> worklet -> sidecar path
     const press = (): void => {
