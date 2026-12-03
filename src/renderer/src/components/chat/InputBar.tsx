@@ -7,6 +7,7 @@ import { toggleListening, toggleMicMuted } from '../../audio/voice'
 import { Dropdown, MenuItem } from '../primitives'
 import { VoiceBars } from '../VoiceBars'
 import { ClaudeStrip } from './ClaudeStrip'
+import { useDraft } from '../../state/inputDrafts'
 
 const MODES: Array<{ id: Mode; label: string; desc: string }> = [
   { id: 'ask', label: 'Ask', desc: 'Single reply, tools only if needed' },
@@ -63,7 +64,8 @@ export function InputBar() {
   const updateSettings = useStore((s) => s.updateSettings)
   const setView = useStore((s) => s.setView)
   const [open, setOpen] = useState<Menu>(null)
-  const [draft, setDraft] = useState('')
+  const chatId = useStore((s) => s.activeSessionId)
+  const { text: draft, setText: setDraft, sent, onUndoKey } = useDraft(`chat:${chatId ?? 'new'}`)
   const barRef = useRef<HTMLDivElement>(null)
   // The bar floats over the transcript and grows (Claude strip, chips, multi-line drafts): publish its
   // height so the transcript can keep its last message clear of it.
@@ -91,11 +93,12 @@ export function InputBar() {
   const send = () => {
     const text = draft.trim()
     if (!text) return
-    setDraft('')
+    sent(text)
     void window.api.chat.send(text)
   }
 
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (onUndoKey(e)) return
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault()
       send()

@@ -20,6 +20,7 @@ import { ContextBar, ContextMeter } from './claude/Context'
 import { Markdown } from './claude/Markdown'
 import { MODES, ModeBadge, ModeChooser, ModeMenu, modeOf } from './claude/Mode'
 import { EffortChooser, ModelChooser, ModelMenu, useCcDefaults } from './claude/Model'
+import { useDraft } from '../state/inputDrafts'
 import { Preview } from './claude/Preview'
 import { ago, isHtml, touchedFiles, turnStart } from './claude/feed'
 
@@ -311,7 +312,7 @@ function Header({ session, touched, toolCalls }: { session: CcSession; touched: 
 
 function Composer({ session, insert }: { session: CcSession; insert?: { text: string; n: number } | null }) {
   const check = useCheck()
-  const [text, setText] = useState('')
+  const { text, setText, sent, onUndoKey } = useDraft(`claude:${session.id}`)
   const box = useRef<HTMLTextAreaElement>(null)
   // "Mention in message" from a file's right-click menu: add the path to the draft and put the cursor after it
   useEffect(() => {
@@ -328,7 +329,7 @@ function Composer({ session, insert }: { session: CcSession; insert?: { text: st
   const send = (now: boolean) => {
     const t = text.trim()
     if (!t) return
-    setText('')
+    sent(t)
     void check(window.api.claude.send(session.id, t, now))
   }
   return (
@@ -351,7 +352,7 @@ function Composer({ session, insert }: { session: CcSession; insert?: { text: st
           aria-label="Message to this session"
           value={text}
           onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(false) } }}
+          onKeyDown={(e) => { if (onUndoKey(e)) return; if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(false) } }}
           rows={2}
           placeholder={busy ? 'Add to the queue, or switch it to something else…' : 'Tell this session what to do…'}
           className="flex-1 p-1.5 text-sm resize-none"
@@ -492,7 +493,7 @@ function NewSession({ onDone, root }: { onDone: () => void; root: string }) {
   const pushToast = useStore((s) => s.pushToast)
   const selectClaude = useStore((s) => s.selectClaude)
   const [name, setName] = useState('')
-  const [task, setTask] = useState('')
+  const { text: task, setText: setTask, sent: taskSent } = useDraft('claude:new-session-task')
   // '' = a new sandbox folder; a folder name under the root; or a full path chosen with Browse
   const [folder, setFolder] = useState('')
   const [folders, setFolders] = useState<Folders>([])
@@ -512,6 +513,7 @@ function NewSession({ onDone, root }: { onDone: () => void; root: string }) {
   const go = async () => {
     const r = await window.api.claude.start(name.trim(), task.trim() || undefined, folder || undefined, mode, model || undefined, effort || undefined)
     if (!r.ok) return pushToast('error', r.error)
+    taskSent(task)
     selectClaude(r.session.id)
     onDone()
   }
