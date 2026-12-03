@@ -1,9 +1,9 @@
 /** Types for voice-managed Claude Code sessions. Electron-free: shared by the manager, tools and IPC. */
 
-import type { CcAnswer, CcEvent, CcExternal, CcFile, CcFileContent, CcFileSaved, CcManagerEvent, CcMode, CcPending, CcQuestion, CcResult, CcSession, CcStatus } from '@shared/claude'
+import type { CcAnswer, CcEffort, CcEvent, CcExternal, CcFile, CcFileContent, CcFileSaved, CcManagerEvent, CcMode, CcPending, CcQuestion, CcResult, CcSession, CcStatus } from '@shared/claude'
 import type { FenceVerdict } from './fence'
 
-export type { CcAnswer, CcEvent, CcExternal, CcFile, CcFileContent, CcFileSaved, CcManagerEvent, CcMode, CcPending, CcQuestion, CcResult, CcSession, CcStatus }
+export type { CcAnswer, CcEffort, CcEvent, CcExternal, CcFile, CcFileContent, CcFileSaved, CcManagerEvent, CcMode, CcPending, CcQuestion, CcResult, CcSession, CcStatus }
 
 // ---- SDK seam (real implementation in sdk.ts, a scripted fake in tests) ----
 
@@ -14,6 +14,8 @@ export type CcPermissionResult =
 export interface CcRunOpts {
   cwd: string
   model?: string
+  /** Thinking effort (Claude Code's effort level). */
+  effort?: CcEffort
   /** Standing instructions appended to Claude Code's own system prompt (the session's brief file). */
   appendSystemPrompt?: string
   resume?: string
@@ -38,6 +40,10 @@ export interface CcRun {
   interrupt(): Promise<void>
   /** Change the CLI's mode mid-session (lab: works on the live stream). */
   setPermissionMode?(mode: SdkMode): Promise<void>
+  /** Switch model on the live run (empty: Claude Code's default). */
+  setModel?(model: string | undefined): Promise<void>
+  /** Switch thinking effort on the live run. */
+  setEffort?(effort: CcEffort): Promise<void>
   /** How full the context window is, by the CLI's own count. */
   contextUsage?(): Promise<{ totalTokens: number; maxTokens: number; percentage: number }>
   close(): void

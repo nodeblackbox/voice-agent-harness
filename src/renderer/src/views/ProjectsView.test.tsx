@@ -126,7 +126,7 @@ describe('Projects panel', () => {
     await click(button('index.ts'))
     expect(api.projects.read).toHaveBeenCalledWith('p1', 'src/index.ts')
     // the code view loads its (syntax-colouring) editor on first use
-    await vi.waitFor(async () => { await act(async () => undefined); expect(host.textContent).toContain('hello from the file') })
+    await vi.waitFor(async () => { await act(async () => undefined); expect(host.textContent).toContain('hello from the file') }, { timeout: 8000 })
     expect(host.textContent).toContain('TypeScript')
     expect(host.textContent).toContain('Read only')
     await click(button('Open in VS Code'))

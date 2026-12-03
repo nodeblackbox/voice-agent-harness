@@ -87,6 +87,7 @@ export const IPC = {
   claudeStop: 'claude:stop',
   claudeDequeue: 'claude:dequeue',
   claudeSetMode: 'claude:set-mode',
+  claudeConfigure: 'claude:configure',
   claudeRename: 'claude:rename',
   claudeReset: 'claude:reset',
   claudeCompact: 'claude:compact',

@@ -2,7 +2,7 @@ import type { DiagramCheck, DiagramDoc, DiagramSummary } from '@shared/diagram'
 import type { ConsoleEntry } from '@shared/console'
 import type { SessionUsage } from '@shared/usage'
 import type { LinearBoard, LinearIssueCreate, LinearIssueDetail, LinearIssuePatch } from '@shared/linear'
-import type { CcAccount, CcAnswer, CcEvent, CcExternal, CcFile, CcFileContent, CcFileSaved, CcMode, CcResult, CcSession } from '@shared/claude'
+import type { CcAccount, CcAnswer, CcEffort, CcEvent, CcExternal, CcFile, CcFileContent, CcFileSaved, CcMode, CcResult, CcSession } from '@shared/claude'
 import type {
   KeyName,
   PlaybookEvalResult,
@@ -212,7 +212,7 @@ export interface VoiceAgentApi {
     list(): Promise<CcSession[]>
     events(id: string, n?: number): Promise<CcEvent[]>
     /** `folder`: a workspace folder name to reuse, or a full project path (works in your real files). */
-    start(name: string, task?: string, folder?: string, mode?: CcMode): Promise<CcResult<{ session: CcSession }>>
+    start(name: string, task?: string, folder?: string, mode?: CcMode, model?: string, effort?: CcEffort): Promise<CcResult<{ session: CcSession }>>
     send(id: string, text: string, now?: boolean): Promise<CcResult<{ queued: boolean }>>
     answer(id: string, answer: CcAnswer): Promise<CcResult<{ said: string }>>
     interrupt(id: string, clearQueue?: boolean): Promise<CcResult>
@@ -220,6 +220,8 @@ export interface VoiceAgentApi {
     dequeue(id: string, index: number): Promise<CcResult>
     /** Plan / Ask / Auto / Bypass, live; a waiting approval or plan the new mode would not ask about goes through. */
     setMode(id: string, mode: CcMode): Promise<CcResult<{ session: CcSession }>>
+    /** Its own model / thinking effort (empty or null: back to the global setting). Applies from the next turn. */
+    configure(id: string, o: { model?: string | null; effort?: CcEffort | null }): Promise<CcResult<{ session: CcSession }>>
     rename(id: string, name: string): Promise<CcResult>
     /** Fresh start: forget the conversation, keep the folder. */
     reset(id: string): Promise<CcResult>

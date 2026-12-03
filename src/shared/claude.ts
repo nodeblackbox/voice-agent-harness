@@ -10,6 +10,28 @@
 export type CcMode = 'plan' | 'ask' | 'auto' | 'bypass'
 export const CC_MODES: CcMode[] = ['plan', 'ask', 'auto', 'bypass']
 
+/** How hard a session thinks before acting (Claude Code's effort level). Models without effort support ignore it. */
+export type CcEffort = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
+export const CC_EFFORTS: CcEffort[] = ['low', 'medium', 'high', 'xhigh', 'max']
+export const DEFAULT_CC_EFFORT: CcEffort = 'medium'
+
+/** Models offered in pickers. Any other alias or full model id still works where a model is typed. */
+export const CC_MODELS: Array<{ id: string; label: string; blurb: string }> = [
+  { id: 'opus', label: 'Opus', blurb: 'Strongest: real builds, design, tricky bugs. Uses plan limits fastest.' },
+  { id: 'sonnet', label: 'Sonnet', blurb: 'Fast and capable: everyday edits and small jobs.' },
+  { id: 'haiku', label: 'Haiku', blurb: 'Cheapest and quickest: simple helpers and look-ups.' }
+]
+/** Short display name for a model alias or id ("claude-opus-5-5" -> "Opus 5.5"). */
+export function modelLabel(model: string | undefined): string {
+  const m = (model ?? '').trim()
+  if (!m) return 'Default'
+  const known = CC_MODELS.find((x) => x.id === m.toLowerCase())
+  if (known) return known.label
+  const id = /^claude-([a-z]+)-(\d+)(?:-(\d+))?/i.exec(m)
+  if (id) return `${id[1]![0]!.toUpperCase()}${id[1]!.slice(1)} ${id[2]}${id[3] && id[3].length < 3 ? `.${id[3]}` : ''}`
+  return m
+}
+
 export type CcStatus = 'idle' | 'running' | 'needs_input' | 'needs_permission' | 'error' | 'stopped'
 
 export interface CcQuestion {
@@ -108,6 +130,10 @@ export interface CcSession {
   forkOnResume?: boolean
   /** The Claude Code model this session runs on (an alias such as "haiku", or a model id). Empty: the global setting. */
   model?: string
+  /** How hard it thinks. Empty: the global setting. */
+  effort?: CcEffort
+  /** The model and effort its live run actually uses right now (after the global and Plan-mode settings). */
+  running?: { model: string; effort: CcEffort }
   /** Name of its standing brief file inside its folder. Read on every run and appended to the system prompt. */
   brief?: string
   /** Compact its conversation by itself once the context passes AUTO_COMPACT_PERCENT / AUTO_COMPACT_MAX_TOKENS. */

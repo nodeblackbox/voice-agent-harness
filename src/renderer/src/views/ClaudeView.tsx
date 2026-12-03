@@ -3,7 +3,7 @@ import {
   Activity, Ban, Check, ClipboardList, Code, Coins, Copy, Ellipsis, Eye, FileCode, FolderGit2, FolderOpen, FolderTree, History, ListChecks, Octagon, Pencil, Play, Plus, RotateCcw, Send,
   ShieldAlert, Square, Trash2, Undo2, Wrench, X, Zap, type LucideIcon
 } from 'lucide-react'
-import type { CcAnswer, CcEvent, CcMode, CcPending, CcQuestion, CcSession } from '@shared/claude'
+import { DEFAULT_CC_EFFORT, modelLabel, type CcAnswer, type CcEffort, type CcEvent, type CcMode, type CcPending, type CcQuestion, type CcSession } from '@shared/claude'
 import type { ClaudeSettings } from '@shared/types'
 import { T, alpha, TERM } from '../theme'
 import { useStore } from '../state/store'
@@ -19,6 +19,7 @@ import { Inspector } from './claude/Inspector'
 import { ContextBar, ContextMeter } from './claude/Context'
 import { Markdown } from './claude/Markdown'
 import { MODES, ModeBadge, ModeChooser, ModeMenu, modeOf } from './claude/Mode'
+import { EffortChooser, ModelChooser, ModelMenu, useCcDefaults } from './claude/Model'
 import { Preview } from './claude/Preview'
 import { ago, isHtml, touchedFiles, turnStart } from './claude/feed'
 
@@ -277,6 +278,7 @@ function Header({ session, touched, toolCalls }: { session: CcSession; touched: 
         <span title="Tool calls" className="inline-flex items-center gap-1"><Wrench size={11} />{toolCalls}</span>
       </div>
       <ContextMeter session={session} />
+      <ModelMenu session={session} />
       <ModeMenu session={session} fallback={fallback} />
       <Btn small danger icon={Octagon} disabled={!isBusy(session)} onClick={() => void check(window.api.claude.interrupt(session.id, false))}>Interrupt</Btn>
       <Btn small icon={Square} disabled={session.status === 'stopped'} onClick={() => void check(window.api.claude.stop(session.id))}>Stop</Btn>
@@ -458,6 +460,7 @@ function SessionCard({ s, active, picked, onClick }: { s: CcSession; active: boo
       </div>
       <div className="flex items-center gap-1.5 text-xs whitespace-nowrap" style={{ color: T.text3, fontFamily: T.mono, fontSize: 10.5 }}>
         <span className="flex-1 min-w-0 truncate" title={costNote(s)}>${s.costUsd.toFixed(2)} · {s.turns} turns · {ago(s.updatedAt)}</span>
+        {s.running && <span title={`${modelLabel(s.running.model)}, ${s.running.effort} effort`} style={{ color: T.violet, flexShrink: 0 }}>{modelLabel(s.running.model)}</span>}
         <ModeBadge mode={modeOf(s, fallback)} />
         {s.queued.length > 0 && <span className="rounded-full px-1.5" style={{ background: T.bg, color: T.text2, flexShrink: 0 }}>+{s.queued.length}</span>}
       </div>
@@ -477,6 +480,9 @@ function NewSession({ onDone, root }: { onDone: () => void; root: string }) {
   const [folder, setFolder] = useState('')
   const [folders, setFolders] = useState<Folders>([])
   const [mode, setMode] = useState<CcMode>(useDefaultMode())
+  const defaults = useCcDefaults()
+  const [model, setModel] = useState('')
+  const [effort, setEffort] = useState<CcEffort | ''>('')
   useEffect(() => {
     if (typeof window.api.claude.folders !== 'function') return
     void window.api.claude.folders().then(setFolders, () => setFolders([]))
@@ -487,7 +493,7 @@ function NewSession({ onDone, root }: { onDone: () => void; root: string }) {
     if (p) setFolder(p)
   }
   const go = async () => {
-    const r = await window.api.claude.start(name.trim(), task.trim() || undefined, folder || undefined, mode)
+    const r = await window.api.claude.start(name.trim(), task.trim() || undefined, folder || undefined, mode, model || undefined, effort || undefined)
     if (!r.ok) return pushToast('error', r.error)
     selectClaude(r.session.id)
     onDone()
@@ -528,6 +534,14 @@ function NewSession({ onDone, root }: { onDone: () => void; root: string }) {
         <SectionTitle>Mode</SectionTitle>
         <ModeChooser value={mode} onChange={setMode} label="Mode for this session" />
       </div>
+      <div className="flex flex-col gap-1.5">
+        <SectionTitle>Model</SectionTitle>
+        <ModelChooser value={model} onChange={setModel} inherit="Default" inheritNote={`Uses the default from Settings: ${defaults.model ? modelLabel(defaults.model) : "Claude Code's own"}.`} label="Model for this session" />
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <SectionTitle>Thinking effort</SectionTitle>
+        <EffortChooser value={effort} onChange={setEffort} inherit="Default" inheritNote={`Uses the default from Settings: ${defaults.effort}.`} label="Effort for this session" />
+      </div>
       <div className="flex gap-1.5 justify-end">
         <Btn small onClick={onDone} icon={X}>Cancel</Btn>
         <Btn small primary icon={Play} disabled={!name.trim()} onClick={() => void go()}>Start</Btn>
@@ -556,8 +570,21 @@ function ClaudeSettingsCard({ s }: { s: ClaudeSettings }) {
         <SectionTitle>Default mode for new sessions (switch any session from its header)</SectionTitle>
         <ModeChooser value={s.defaultMode ?? 'auto'} onChange={(v) => set({ defaultMode: v })} label="Default mode" />
       </div>
-      <div className="flex items-center justify-between gap-4">
-        <div>
+      <div className="flex flex-col gap-1.5">
+        <SectionTitle>Default model for new sessions (switch any session from its header)</SectionTitle>
+        <ModelChooser value={s.model ?? ''} onChange={(v) => set({ model: v })} inherit="Claude Code's" inheritNote="Whatever Claude Code picks by itself (usually Sonnet)." label="Default model" />
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <SectionTitle>Default thinking effort</SectionTitle>
+        <EffortChooser value={s.effort ?? DEFAULT_CC_EFFORT} onChange={(v) => set({ effort: v || DEFAULT_CC_EFFORT })} label="Default effort" />
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <SectionTitle>While planning (Plan mode): model and effort</SectionTitle>
+        <ModelChooser value={s.planModel ?? ''} onChange={(v) => set({ planModel: v })} inherit="Same" inheritNote="Plans on the session's normal model." label="Plan mode model" />
+        <EffortChooser value={s.planEffort ?? ''} onChange={(v) => set({ planEffort: v || undefined })} inherit="Same" inheritNote="Plans with the session's normal effort." label="Plan mode effort" />
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <div style={{ flex: '1 1 220px', minWidth: 0 }}>
           <div className="text-sm" style={{ color: T.text }}>Open sessions at once</div>
           <div className="text-xs" style={{ color: T.text3 }}>Counts the ones that are idle, working or waiting on you; stopped ones stay in the list and don't count. Each open session is a running Claude Code process.</div>
         </div>

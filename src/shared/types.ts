@@ -2,7 +2,7 @@
 // Everything crossing an IPC boundary is defined here.
 
 import type { DiagramDoc } from './diagram'
-import type { CcManagerEvent, CcMode } from './claude'
+import type { CcEffort, CcManagerEvent, CcMode } from './claude'
 import type { TuningValues } from './tuning'
 
 export type Provider = 'anthropic' | 'openai' | 'groq' | 'google' | 'xai'
@@ -653,6 +653,12 @@ export interface ClaudeSettings {
   workspaceRoot: string
   /** Model for sessions; empty = the Claude Code default. */
   model: string
+  /** Thinking effort for sessions that don't pick their own (default medium). */
+  effort?: CcEffort
+  /** Model used while a session is in Plan mode; empty = its normal model. */
+  planModel?: string
+  /** Effort while in Plan mode; empty = its normal effort. */
+  planEffort?: CcEffort
   /** Sessions open at once (idle, working or waiting); stopped ones don't count. 1-24. */
   maxSessions: number
   /** Written once the limit has a setting: a stored 4 without it is the old fixed limit, not a choice. */

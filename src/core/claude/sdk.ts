@@ -27,6 +27,7 @@ export const realSdk: CcSdk = (o) => {
     options: {
       cwd: o.cwd,
       model: o.model,
+      ...(o.effort ? { effort: o.effort } : {}),
       ...(o.appendSystemPrompt ? { systemPrompt: { type: 'preset' as const, preset: 'claude_code' as const, append: o.appendSystemPrompt } } : {}),
       resume: o.resume,
       forkSession: o.fork || undefined,
@@ -53,6 +54,8 @@ export const realSdk: CcSdk = (o) => {
     messages: q,
     interrupt: async () => { await q.interrupt() },
     setPermissionMode: (mode) => q.setPermissionMode(mode),
+    setModel: (model) => q.setModel(model),
+    setEffort: (effort) => q.applyFlagSettings({ effortLevel: effort }),
     contextUsage: async () => {
       const u = await q.getContextUsage({ detail: 'summary' })
       return { totalTokens: u.totalTokens, maxTokens: u.maxTokens, percentage: u.percentage }

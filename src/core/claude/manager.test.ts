@@ -28,6 +28,8 @@ class FakeRun implements CcRun {
   result(text: string, extra: Record<string, unknown> = {}) { this.emit({ type: 'result', subtype: 'success', result: text, total_cost_usd: 0.01, num_turns: 1, terminal_reason: 'completed', ...extra }) }
   async interrupt() { this.interrupts++; this.emit({ type: 'result', subtype: 'error_during_execution', terminal_reason: 'aborted_tools', is_error: true, total_cost_usd: 0, num_turns: 0 }) }
   setPermissionMode?: (mode: 'plan' | 'default') => Promise<void>
+  setModel?: (model: string | undefined) => Promise<void>
+  setEffort?: (effort: import('./types').CcEffort) => Promise<void>
   contextUsage?: () => Promise<{ totalTokens: number; maxTokens: number; percentage: number }>
   close() { this.closed = true; this.done = true; this.wake?.() }
   messages: AsyncIterable<any> = {
@@ -640,5 +642,60 @@ describe('context and compacting', () => {
     await tick()
     expect(events.find((e) => e.type === 'started')).toMatchObject({ name: 'Boom', task: 'go' })
     expect(events.find((e) => e.type === 'error')).toMatchObject({ name: 'Boom', error: 'it broke' })
+  })
+})
+
+describe('model and thinking effort', () => {
+  it('starts on the global model and medium effort; a session can pick its own', async () => {
+    const { m, runs } = setup({ model: 'sonnet' })
+    const a = (m.start('A', 'go') as any).session
+    const b = (m.start('B', 'go', { model: 'opus', effort: 'high' }) as any).session
+    await tick()
+    expect(runs[0]!.opts).toMatchObject({ model: 'sonnet', effort: 'medium' })
+    expect(runs[1]!.opts).toMatchObject({ model: 'opus', effort: 'high' })
+    expect(m.get(a.id)!.running).toEqual({ model: 'sonnet', effort: 'medium' })
+    expect(m.get(b.id)).toMatchObject({ model: 'opus', effort: 'high', running: { model: 'opus', effort: 'high' } })
+  })
+
+  it('switching model or effort applies to the live run; clearing goes back to the global setting', async () => {
+    const models: Array<string | undefined> = []
+    const efforts: string[] = []
+    const { m, runs } = setup({ model: 'sonnet', effort: 'low' })
+    const id = (m.start('S', 'go') as any).session.id
+    await tick()
+    runs[0]!.setModel = async (x) => { models.push(x) }
+    runs[0]!.setEffort = async (x) => { efforts.push(x) }
+    expect(m.configure(id, { model: 'opus', effort: 'xhigh' })).toMatchObject({ ok: true, session: { running: { model: 'opus', effort: 'xhigh' } } })
+    m.configure(id, { model: 'opus' }) // no change: nothing sent
+    m.configure(id, { model: null, effort: null })
+    expect(models).toEqual(['opus', 'sonnet'])
+    expect(efforts).toEqual(['xhigh', 'low'])
+    expect(m.get(id)!.model).toBeUndefined()
+    expect(m.events(id, 20).some((e) => e.kind === 'status' && /Now on Opus, xhigh effort/.test(e.text))).toBe(true)
+  })
+
+  it('Plan mode uses its own model and effort, and leaving it switches back', async () => {
+    const models: Array<string | undefined> = []
+    const { m, runs } = setup({ model: 'sonnet', planModel: 'opus', planEffort: 'high' })
+    const id = (m.start('P', 'go', { mode: 'plan' }) as any).session.id
+    await tick()
+    expect(runs[0]!.opts).toMatchObject({ model: 'opus', effort: 'high', permissionMode: 'plan' })
+    runs[0]!.setModel = async (x) => { models.push(x) }
+    m.setMode(id, 'auto')
+    expect(models).toEqual(['sonnet'])
+    expect(m.get(id)!.running).toEqual({ model: 'sonnet', effort: 'medium' })
+  })
+
+  it('a Settings change reaches an open session on its next prompt', async () => {
+    const models: Array<string | undefined> = []
+    let model = 'sonnet'
+    const { m, runs } = setup({ config: () => ({ model }) })
+    const id = (m.start('G', 'go') as any).session.id
+    await tick()
+    runs[0]!.setModel = async (x) => { models.push(x) }
+    runs[0]!.result('done'); await tick()
+    model = 'opus'
+    m.send(id, 'next')
+    expect(models).toEqual(['opus'])
   })
 })

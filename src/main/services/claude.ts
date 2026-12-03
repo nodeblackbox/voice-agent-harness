@@ -47,7 +47,7 @@ export class ClaudeService {
       sdk: realSdk,
       history: realHistory,
       workspaceRoot: s().workspaceRoot,
-      config: () => ({ workspaceRoot: s().workspaceRoot, model: s().model, maxSessions: s().maxSessions, defaultMode: s().defaultMode }),
+      config: () => ({ workspaceRoot: s().workspaceRoot, model: s().model, effort: s().effort, planModel: s().planModel, planEffort: s().planEffort, maxSessions: s().maxSessions, defaultMode: s().defaultMode }),
       persist: (sessions) => this.scheduleSave(sessions)
     })
     this.load()

@@ -15,7 +15,7 @@ const claude = {
   rename: vi.fn().mockResolvedValue(ok), reset: vi.fn().mockResolvedValue(ok), compact: vi.fn().mockResolvedValue({ ok: true, queued: false }), remove: vi.fn().mockResolvedValue(ok), open: vi.fn().mockResolvedValue(ok),
   files: vi.fn().mockResolvedValue([]), read: vi.fn().mockResolvedValue({ kind: 'text', text: '', size: 0, truncated: false }),
   external: vi.fn().mockResolvedValue([]), externalEvents: vi.fn().mockResolvedValue([]), attach: vi.fn(),
-  folders: vi.fn().mockResolvedValue([]), pickFolder: vi.fn().mockResolvedValue(null), setMode: vi.fn().mockResolvedValue({ ok: true }),
+  folders: vi.fn().mockResolvedValue([]), pickFolder: vi.fn().mockResolvedValue(null), setMode: vi.fn().mockResolvedValue({ ok: true }), configure: vi.fn().mockResolvedValue({ ok: true }),
   account: vi.fn().mockResolvedValue({ billing: 'subscription', plan: 'Claude Max', email: 'me@example.com' }),
 }
 ;(globalThis as { window: { api?: unknown } }).window.api = { claude, settings: { set: vi.fn(async (p: object) => p) } }
@@ -406,7 +406,33 @@ describe('ClaudeView', () => {
     })
     await click(button('bing-bong-jiggly'))
     await click(button('Start'))
-    expect(claude.start).toHaveBeenCalledWith('slop three', undefined, 'bing-bong-jiggly', 'auto')
+    expect(claude.start).toHaveBeenCalledWith('slop three', undefined, 'bing-bong-jiggly', 'auto', undefined, undefined)
+  })
+
+  it('a new session can pick its model and thinking effort', async () => {
+    claude.folders.mockResolvedValue([])
+    claude.start.mockResolvedValue({ ok: true, session: session({ id: 's6' }) })
+    await render()
+    await click(button('New'))
+    const name = host.querySelector('input[placeholder^="Session name"]') as HTMLInputElement
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(name, 'scraper')
+      name.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await click(host.querySelector('[aria-label="Model for this session"] button:nth-child(2)') as HTMLElement)
+    await click(host.querySelector('[aria-label="Effort for this session"] button:nth-child(4)') as HTMLElement)
+    await click(button('Start'))
+    expect(claude.start).toHaveBeenCalledWith('scraper', undefined, undefined, 'auto', 'opus', 'high')
+  })
+
+  it('the header shows the model and effort, and switching calls configure', async () => {
+    useStore.setState({ claudeSessions: [session({ running: { model: 'sonnet', effort: 'medium' } })], claudeSelected: 's1' })
+    await render()
+    const pill = host.querySelector('button[aria-label^="Model: Sonnet, medium effort"]') as HTMLElement
+    expect(pill).toBeTruthy()
+    await click(pill)
+    await click(host.querySelector('[aria-label="Model for this session"] button:nth-child(2)') as HTMLElement)
+    expect(claude.configure).toHaveBeenCalledWith('s1', { model: 'opus' })
   })
 
   it('shows which login sessions bill: the Claude subscription', async () => {

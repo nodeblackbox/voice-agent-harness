@@ -16,9 +16,10 @@ import { historyEvents, messageEvents } from './events'
 import { checkToolUse, insideRoot, scratchRoots } from './fence'
 import { listWorkspace, readWorkspaceFile, writeWorkspaceFile } from './files'
 import { Pushable } from './pushable'
+import { DEFAULT_CC_EFFORT, modelLabel } from '@shared/claude'
 import { FENCE_TAG } from './types'
 import type {
-  CcAnswer, CcEvent, CcExternal, CcFile, CcFileContent, CcFileSaved, CcHistory, CcManagerEvent, CcMode, CcPending, CcPermissionResult, CcQuestion, CcResult, CcRun, CcSdk, CcSession,
+  CcAnswer, CcEffort, CcEvent, CcExternal, CcFile, CcFileContent, CcFileSaved, CcHistory, CcManagerEvent, CcMode, CcPending, CcPermissionResult, CcQuestion, CcResult, CcRun, CcSdk, CcSession,
 } from './types'
 
 /** Open Claude Code sessions allowed at once when Settings doesn't say (each is a running process). */
@@ -31,11 +32,16 @@ export interface ManagerDeps {
   /** Every session workspace lives directly under this folder. */
   workspaceRoot: string
   model?: string
+  /** Thinking effort for sessions that don't pick their own (default medium). */
+  effort?: CcEffort
+  /** Model and effort while a session is in Plan mode (empty: its normal ones). */
+  planModel?: string
+  planEffort?: CcEffort
   maxSessions?: number
   /** Mode for new sessions (default 'auto'). */
   defaultMode?: CcMode
-  /** Live overrides of the four fields above, read on every use so Settings changes apply at once. */
-  config?: () => Partial<Pick<ManagerDeps, 'workspaceRoot' | 'model' | 'maxSessions' | 'defaultMode'>>
+  /** Live overrides of the fields above, read on every use so Settings changes apply at once. */
+  config?: () => Partial<Pick<ManagerDeps, 'workspaceRoot' | 'model' | 'effort' | 'planModel' | 'planEffort' | 'maxSessions' | 'defaultMode'>>
   /** Folders every session may use besides its own (default: the temp dir and Claude Code's plan files). */
   scratch?: string[]
   eventBuffer?: number
@@ -69,6 +75,8 @@ interface Rt {
   ctxMark?: number
   /** The brief text the live run started with: a changed file restarts the run (resumed) before the next prompt. */
   briefSent?: string
+  /** The model and effort its live run was started with or last switched to. */
+  applied?: { model: string; effort: CcEffort }
   /** A run replaced because its brief changed: its last messages no longer count. */
   retired?: CcRun
   /** False after an auto-compact until the context drops back under the limit (so a stubborn one cannot loop). */
@@ -105,6 +113,8 @@ export interface StartOpts {
   mode?: CcMode
   /** Run on this Claude Code model (e.g. "haiku") instead of the global setting. */
   model?: string
+  /** Thinking effort instead of the global setting. */
+  effort?: CcEffort
   /** Standing brief text: saved as the brief file (not for a project folder, which is never written to). */
   brief?: string
   /** Brief file name inside the folder (default BRIEF.md when text is given). Read on every run. */
@@ -217,7 +227,7 @@ export class ClaudeSessionManager {
     const t = this.now()
     const s: CcSession = {
       id: `cc${++this.seq}-${t.toString(36)}`, name: name.trim() || path.basename(workspace), workspace, status: 'idle', mode: opts.mode ?? this.defaultMode,
-      ...(external ? { external } : {}), ...(opts.model?.trim() ? { model: opts.model.trim() } : {}), ...(briefFile ? { brief: briefFile } : {}),
+      ...(external ? { external } : {}), ...(opts.model?.trim() ? { model: opts.model.trim() } : {}), ...(opts.effort ? { effort: opts.effort } : {}), ...(briefFile ? { brief: briefFile } : {}),
       ...(opts.autoCompact ? { autoCompact: true } : {}), queued: [], lastSummary: '', costUsd: 0, turns: 0, createdAt: t, updatedAt: t,
     }
     if (!external) try { (this.d.mkdir ?? ((p) => fs.mkdirSync(p, { recursive: true })))(workspace) } catch (e) {
@@ -419,6 +429,27 @@ export class ClaudeSessionManager {
     return { ok: true, session: this.snap(r) }
   }
 
+  /**
+   * Change the session's own model and/or thinking effort, live (the next turn uses them). An empty model or
+   * null effort goes back to the global setting. Plan mode's own model/effort (Settings) still win while planning.
+   */
+  configure(id: string, o: { model?: string | null; effort?: CcEffort | null }): CcResult<{ session: CcSession }> {
+    const r = this.rts.get(id)
+    if (!r) return { ok: false, error: 'No such session.' }
+    if (o.model !== undefined) {
+      const m = o.model?.trim()
+      if (m) r.s.model = m
+      else delete r.s.model
+    }
+    if (o.effort !== undefined) {
+      if (o.effort) r.s.effort = o.effort
+      else delete r.s.effort
+    }
+    this.syncRun(r)
+    this.changed(r)
+    return { ok: true, session: this.snap(r) }
+  }
+
   rename(id: string, name: string): CcResult {
     const r = this.rts.get(id)
     if (!r) return { ok: false, error: 'No such session.' }
@@ -518,6 +549,29 @@ export class ClaudeSessionManager {
 
   private modeOf(r: Rt): CcMode { return r.s.mode ?? this.defaultMode }
 
+  /** The model and effort the session should run on now: Plan mode's own (if set), else its own, else the global. */
+  private want(r: Rt): { model: string; effort: CcEffort } {
+    const c = this.cfg
+    const plan = this.modeOf(r) === 'plan'
+    return {
+      model: (plan && c.planModel?.trim()) || r.s.model || c.model?.trim() || '',
+      effort: (plan && c.planEffort) || r.s.effort || c.effort || DEFAULT_CC_EFFORT,
+    }
+  }
+
+  /** Bring a live run in line with want() (a setting, the session's choice or its mode changed). */
+  private syncRun(r: Rt): void {
+    const run = r.run
+    if (!run || !r.applied) return
+    const w = this.want(r)
+    const a = r.applied
+    if (w.model === a.model && w.effort === a.effort) return
+    if (w.model !== a.model) void run.setModel?.(w.model || undefined).catch(() => {})
+    if (w.effort !== a.effort) void run.setEffort?.(w.effort).catch(() => {})
+    r.applied = w
+    this.log(r, 'status', `Now on ${modelLabel(w.model)}, ${w.effort} effort`)
+  }
+
   /** Record the mode and tell the live CLI (plan mode is the CLI's own; the rest is our policy). */
   private applyMode(r: Rt, mode: CcMode): void {
     const was = this.modeOf(r)
@@ -526,6 +580,7 @@ export class ClaudeSessionManager {
     r.s.mode = mode
     if (sdkMode(was) !== sdkMode(mode)) void r.run?.setPermissionMode?.(sdkMode(mode)).catch(() => {})
     this.log(r, 'status', `${MODE_LABEL[mode]} mode`)
+    this.syncRun(r)
   }
 
   /** The mode to build in after a plan: the one asked for, else the one before planning, else Auto. */
@@ -549,7 +604,7 @@ export class ClaudeSessionManager {
     else go()
   }
 
-  private snap(r: Rt): CcSession { return { ...r.s, queued: [...r.s.queued], pending: r.s.pending && { ...r.s.pending } as CcPending } }
+  private snap(r: Rt): CcSession { return { ...r.s, queued: [...r.s.queued], pending: r.s.pending && { ...r.s.pending } as CcPending, running: this.want(r) } }
 
   private emit(e: CcManagerEvent): void { for (const fn of this.listeners) fn(e) }
 
@@ -611,9 +666,12 @@ export class ClaudeSessionManager {
     r.input = input
     const brief = this.readBrief(r)
     r.briefSent = brief
+    const w = this.want(r)
+    r.applied = w
     const run = this.d.sdk({
       cwd: r.s.workspace,
-      model: r.s.model || this.cfg.model || undefined,
+      model: w.model || undefined,
+      effort: w.effort,
       ...(brief ? { appendSystemPrompt: brief } : {}),
       resume: r.s.sdkSessionId,
       fork: r.s.forkOnResume && !!r.s.sdkSessionId,
@@ -635,6 +693,7 @@ export class ClaudeSessionManager {
   private dispatch(r: Rt, text: string): void {
     this.refreshBrief(r)
     this.ensureRun(r)
+    this.syncRun(r)
     r.compacting = /^\/compact(\s|$)/.test(text.trim())
     this.log(r, 'user', text)
     r.lastText = ''

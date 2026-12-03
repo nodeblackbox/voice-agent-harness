@@ -37,7 +37,7 @@ describe('claude voice tools', () => {
   it('starts a standing helper on its own model with auto-compact, and says so in the reply', async () => {
     const { call, runs } = setup()
     const r = await call('claude_start', { name: 'Board', task: 'hello', model: 'haiku', auto_compact: true })
-    expect(r).toMatchObject({ status: 'started', session: { name: 'Board', model: 'haiku', auto_compact: true } })
+    expect(r).toMatchObject({ status: 'started', session: { name: 'Board', model: 'Haiku', effort: 'medium', auto_compact: true } })
     expect(runs[0]!.model).toBe('haiku')
   })
 
@@ -85,8 +85,18 @@ describe('claude voice tools', () => {
   it('claude_mode switches a session; claude_start takes a mode', async () => {
     const { call, m } = setup()
     expect(await call('claude_start', { name: 'P', task: 'go', mode: 'plan' })).toMatchObject({ session: { mode: 'plan' } })
-    expect(await call('claude_mode', { session: 'P', mode: 'bypass' })).toMatchObject({ status: 'mode set', mode: 'bypass' })
+    expect(await call('claude_mode', { session: 'P', mode: 'bypass' })).toMatchObject({ status: 'set', mode: 'bypass' })
     expect(m.list()[0]!.mode).toBe('bypass')
+  })
+  it('claude_mode changes model and effort, and "default" goes back to the global setting', async () => {
+    const { call, m } = setup()
+    await call('claude_start', { name: 'Q', task: 'go' })
+    expect(await call('claude_mode', { session: 'Q', model: 'opus', effort: 'high' })).toMatchObject({ status: 'set', model: 'Opus', effort: 'high' })
+    expect(m.list()[0]).toMatchObject({ model: 'opus', effort: 'high' })
+    await call('claude_mode', { session: 'Q', model: 'default', effort: 'default' })
+    expect(m.list()[0]!.model).toBeUndefined()
+    expect(m.list()[0]!.running?.effort).toBe('medium')
+    expect(await call('claude_mode', { session: 'Q' })).toMatchObject({ status: 'failed' })
   })
 
   it('keeps plans out of the conversation until asked: headline in status, full text from claude_details', async () => {

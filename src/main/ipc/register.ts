@@ -26,7 +26,7 @@ import type { JevClient } from '@core/jev/client'
 import type { LinearClient } from '@core/linear/client'
 import type { LinearIssueCreate, LinearIssuePatch } from '@shared/linear'
 import type { DiagramCheck } from '@shared/diagram'
-import { CC_MODES, type CcAnswer, type CcMode } from '@shared/claude'
+import { CC_EFFORTS, CC_MODES, type CcAnswer, type CcEffort, type CcMode } from '@shared/claude'
 import { consoleHistory, log, logAt } from '../services/log'
 import { usageHistory } from '../services/usageHistory'
 import { diagnosticsReport, lastTurn, listLogs, openLogsFolder, readTrace, sessionAnalysis, suggestTuning, tailLog } from '../services/diagnostics'
@@ -248,12 +248,15 @@ export function registerIpc(d: IpcDeps): void {
   h(IPC.servicesStatus, () => d.services())
   h(IPC.claudeList, () => d.claude.manager.list())
   h(IPC.claudeEvents, (_e, id: string, n?: number) => d.claude.manager.events(id, n))
-  h(IPC.claudeStart, (_e, name: string, task?: string, folder?: string, mode?: CcMode) => d.claude.manager.start(name, task, { folder, mode: mode && CC_MODES.includes(mode) ? mode : undefined }))
+  h(IPC.claudeStart, (_e, name: string, task?: string, folder?: string, mode?: CcMode, model?: string, effort?: CcEffort) =>
+    d.claude.manager.start(name, task, { folder, mode: mode && CC_MODES.includes(mode) ? mode : undefined, model: typeof model === 'string' ? model : undefined, effort: effort && CC_EFFORTS.includes(effort) ? effort : undefined }))
   h(IPC.claudeSend, (_e, id: string, text: string, now?: boolean) => d.claude.manager.send(id, text, { now: !!now }))
   h(IPC.claudeAnswer, (_e, id: string, answer: CcAnswer) => d.claude.manager.answer(id, answer))
   h(IPC.claudeInterrupt, (_e, id: string, clearQueue?: boolean) => d.claude.manager.interrupt(id, { clearQueue: !!clearQueue }))
   h(IPC.claudeStop, (_e, id: string) => d.claude.manager.stop(id))
   h(IPC.claudeDequeue, (_e, id: string, index: number) => d.claude.manager.dequeue(id, index))
+  h(IPC.claudeConfigure, (_e, id: string, o: { model?: string | null; effort?: CcEffort | null }) =>
+    d.claude.manager.configure(id, { model: o?.model === null || typeof o?.model === 'string' ? o.model : undefined, effort: o?.effort === null || (o?.effort && CC_EFFORTS.includes(o.effort)) ? o.effort : undefined }))
   h(IPC.claudeSetMode, (_e, id: string, mode: CcMode) => (CC_MODES.includes(mode) ? d.claude.manager.setMode(id, mode) : { ok: false, error: 'Unknown mode.' }))
   h(IPC.claudeRename, (_e, id: string, name: string) => d.claude.manager.rename(id, name))
   h(IPC.claudeReset, (_e, id: string) => d.claude.manager.reset(id))
