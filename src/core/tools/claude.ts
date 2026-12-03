@@ -28,6 +28,7 @@ function brief(s: CcSession, m: ClaudeSessionManager) {
     mode: s.mode,
     ...(s.running ? { model: modelLabel(s.running.model), effort: s.running.effort } : s.model ? { model: s.model } : {}),
     ...(s.brief ? { brief_file: s.brief } : {}),
+    ...(s.folders?.length ? { also_works_in: s.folders } : {}),
     ...(s.autoCompact ? { auto_compact: true } : {}),
     workspace: s.workspace,
     waiting_for_user: waiting(s.pending),
@@ -82,6 +83,7 @@ export function claudeTools(m: ClaudeSessionManager): ToolSet {
         folder: z.string().default('').describe('Optional: an existing workspace folder name, or a full project path. Empty = a new sandbox folder.'),
         mode: z.union([modeEnum, z.literal('')]).default('').describe('Optional: plan | ask | auto | bypass, for every session started in this call. Empty = the default mode.'),
         model: z.string().default('').describe('Optional: the Claude Code model for every session started in this call: "opus" (strongest), "sonnet", "haiku" (cheapest). Empty = the global setting.'),
+        also_folders: z.array(z.string()).default([]).describe('Optional: FULL paths of more existing folders it should also work in as its own (e.g. a project and its data folder). Only when the user asks for several folders.'),
         effort: z.enum(['', ...CC_EFFORTS] as [string, ...string[]]).default('').describe('Optional thinking effort: low, medium, high, xhigh, max. Only when the user asks for more or less thinking. Empty = the global setting.'),
         brief: z.string().default('').describe('Optional: standing instructions for every session started in this call, saved as BRIEF.md in its folder and appended to its system prompt on every run.'),
         auto_compact: z.boolean().default(false).describe('Optional: compact the conversation by itself when the context passes about 70% of the window (at most 150k tokens).'),
@@ -90,10 +92,10 @@ export function claudeTools(m: ClaudeSessionManager): ToolSet {
           .default([])
           .describe('Further sessions to start in the same go, each with its own name, task and optional folder.')
       }),
-      execute: async ({ name, task, folder, mode, model, effort, brief: standing, auto_compact, more }) => {
+      execute: async ({ name, task, folder, mode, model, effort, also_folders, brief: standing, auto_compact, more }) => {
         const results = [{ name, task, folder }, ...(more ?? [])].map((s) => {
           const r = m.start(s.name, s.task || undefined, {
-            folder: s.folder || undefined, mode: mode || undefined, model: model || undefined, effort: (effort || undefined) as CcEffort | undefined, brief: standing || undefined, autoCompact: auto_compact || undefined
+            folder: s.folder || undefined, mode: mode || undefined, model: model || undefined, effort: (effort || undefined) as CcEffort | undefined, folders: also_folders?.length ? also_folders : undefined, brief: standing || undefined, autoCompact: auto_compact || undefined
           })
           return r.ok ? { status: 'started', session: brief(r.session, m) } : { status: 'failed', name: s.name, error: r.error }
         })
@@ -157,18 +159,26 @@ export function claudeTools(m: ClaudeSessionManager): ToolSet {
 
     claude_mode: tool({
       description:
-        'Change a session model or thinking effort (model: "opus" strongest, "sonnet", "haiku" cheapest; "default" = the global setting; effort: low to max), and/or how much it may do on its own. plan = it only looks around and writes a plan, nothing changes until the user approves it. ask = every shell command asks first. auto = no questions for work inside its folder (going outside it, deleting or pushing still asks). bypass = no questions at all; only when the user explicitly asks for bypass / full auto / "stop asking me anything". A waiting approval or plan that the new mode would not ask about goes ahead.',
+        'Change a session extra folders (add_folder / remove_folder: full paths it may also work in as its own), model or thinking effort (model: "opus" strongest, "sonnet", "haiku" cheapest; "default" = the global setting; effort: low to max), and/or how much it may do on its own. plan = it only looks around and writes a plan, nothing changes until the user approves it. ask = every shell command asks first. auto = no questions for work inside its folder (going outside it, deleting or pushing still asks). bypass = no questions at all; only when the user explicitly asks for bypass / full auto / "stop asking me anything". A waiting approval or plan that the new mode would not ask about goes ahead.',
       inputSchema: z.object({
         session: sessionRef,
         mode: modeEnum.optional(),
         model: z.string().optional().describe('Only when the user names a model'),
-        effort: z.enum(['default', ...CC_EFFORTS] as [string, ...string[]]).optional().describe('Only when the user asks for more or less thinking')
+        effort: z.enum(['default', ...CC_EFFORTS] as [string, ...string[]]).optional().describe('Only when the user asks for more or less thinking'),
+        add_folder: z.string().optional().describe('FULL path of another existing folder it may also work in as its own'),
+        remove_folder: z.string().optional().describe('FULL path of an added folder to take away')
       }),
-      execute: async ({ session, mode, model, effort }) => {
+      execute: async ({ session, mode, model, effort, add_folder, remove_folder }) => {
         const f = find(session)
         if (!f.ok) return { status: 'failed', error: f.error }
-        if (!mode && model === undefined && effort === undefined) return { status: 'failed', error: 'Nothing to change: give a mode, model or effort.' }
+        if (!mode && model === undefined && effort === undefined && !add_folder && !remove_folder) return { status: 'failed', error: 'Nothing to change: give a mode, model, effort or folder.' }
         let s = f.session
+        for (const [fn, arg] of [[m.addFolder.bind(m), add_folder], [m.removeFolder.bind(m), remove_folder]] as const) {
+          if (!arg) continue
+          const r = fn(s.id, arg)
+          if (!r.ok) return { status: 'failed', error: r.error }
+          s = r.session
+        }
         if (model !== undefined || effort !== undefined) {
           const c = m.configure(s.id, {
             ...(model !== undefined ? { model: /^(default|global)$/i.test(model.trim()) ? null : model } : {}),
@@ -182,7 +192,7 @@ export function claudeTools(m: ClaudeSessionManager): ToolSet {
           if (!r.ok) return { status: 'failed', error: r.error }
           s = r.session
         }
-        return { status: 'set', session: s.name, mode: s.mode, model: modelLabel(s.running?.model), effort: s.running?.effort, now: s.status }
+        return { status: 'set', session: s.name, mode: s.mode, model: modelLabel(s.running?.model), effort: s.running?.effort, ...(s.folders?.length ? { also_works_in: s.folders } : {}), now: s.status }
       }
     }),
 

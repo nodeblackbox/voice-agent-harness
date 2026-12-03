@@ -16,6 +16,8 @@ export interface CcRunOpts {
   model?: string
   /** Thinking effort (Claude Code's effort level). */
   effort?: CcEffort
+  /** More folders it works in besides cwd (Claude Code's additionalDirectories). */
+  additionalDirectories?: string[]
   /** Standing instructions appended to Claude Code's own system prompt (the session's brief file). */
   appendSystemPrompt?: string
   resume?: string

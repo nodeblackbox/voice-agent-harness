@@ -222,6 +222,9 @@ export interface VoiceAgentApi {
     setMode(id: string, mode: CcMode): Promise<CcResult<{ session: CcSession }>>
     /** Its own model / thinking effort (empty or null: back to the global setting). Applies from the next turn. */
     configure(id: string, o: { model?: string | null; effort?: CcEffort | null }): Promise<CcResult<{ session: CcSession }>>
+    /** Another folder it works in as its own (full path); removeFolder takes it away. From its next turn. */
+    addFolder(id: string, folder: string): Promise<CcResult<{ session: CcSession }>>
+    removeFolder(id: string, folder: string): Promise<CcResult<{ session: CcSession }>>
     rename(id: string, name: string): Promise<CcResult>
     /** Fresh start: forget the conversation, keep the folder. */
     reset(id: string): Promise<CcResult>

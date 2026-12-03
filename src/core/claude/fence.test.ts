@@ -164,3 +164,32 @@ describe('fence: bypass', () => {
     expect(ask(`rm -rf "${outside}"`, b)).toBe(true)
   })
 })
+
+describe('fence: clearing up in the temp dir (Auto mode)', () => {
+  // the session's scratch folder: the real temp dir (root itself lives in a test folder under it, so it is not scratch)
+  const scratchOpts = () => ({ root, extra: [os.tmpdir()] })
+  const run = (command: string, more: Partial<FenceOptions> = {}, tool = 'PowerShell') => checkToolUse(tool, { command }, { ...scratchOpts(), ...more })
+  const tmp = (...p: string[]) => path.join(os.tmpdir(), 'claude', 'scratchpad', ...p)
+
+  it('deletes only inside the temp dir run without asking (real commands that used to ask)', () => {
+    expect(run(`$s = '${tmp()}'\nRemove-Item "$s\\projects.png" -Force`).allow).toBe(true)
+    expect(run(`$s = '${tmp()}'\n$name='mp3'; Remove-Item "$s\\$name" -Recurse -Force`).allow).toBe(true)
+    expect(run('Remove-Item -Recurse -Force "$env:TEMP\\proto-1"', { env: { TEMP: os.tmpdir() } }).allow).toBe(true)
+    expect(run('rm -rf /tmp/proto-2', {}, 'Bash').allow).toBe(process.platform === 'win32')
+    expect(run('T=$(mktemp -d) && echo hi > "$T/a" && rm -rf "$T"', {}, 'Bash').allow).toBe(true)
+    expect(run('$t = [System.IO.Path]::GetTempPath(); Remove-Item "$t\\x.json"').allow).toBe(true)
+    expect(run('rm -rf build', { cwd: tmp('proto') }, 'Bash').allow).toBe(true)
+  })
+
+  it('still asks for deletes in its own folder, outside both, or mixed with other risky steps', () => {
+    expect(run('rm -rf build', { cwd: root }, 'Bash')).toMatchObject({ allow: false, ask: true })
+    expect(run(`Remove-Item "${tmp('a')}", "${j('b.txt')}"`)).toMatchObject({ allow: false, ask: true })
+    expect(run(`rm -rf "${tmp('a')}" "D:\\elsewhere\\x"`, {}, 'Bash')).toMatchObject({ allow: false, ask: true })
+    expect(run(`rm -rf "${tmp('a')}" && git push`, {}, 'Bash')).toMatchObject({ allow: false, ask: true })
+    expect(run('Remove-Item "$unknown\\x"')).toMatchObject({ allow: false, ask: true })
+  })
+
+  it('a delete reaching a drive root is still refused', () => {
+    expect(run('rm -rf C:\\', {}, 'Bash').allow).toBe(false)
+  })
+})

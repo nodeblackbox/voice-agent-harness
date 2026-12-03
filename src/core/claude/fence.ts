@@ -6,7 +6,8 @@
  *
  * Two policies:
  *  - fenced (plan / ask / auto modes): the session's folder (plus scratch roots such as the temp dir) is
- *    free; stepping outside it, deleting, pushing and the like ask the user first.
+ *    free; stepping outside it, deleting, pushing and the like ask the user first. Deletes that only touch a
+ *    scratch folder (the temp dir) don't ask: sessions prototype there all the time.
  *  - bypass: everything runs, except that a delete reaching outside the folder still asks.
  * Catastrophic, machine-level commands (wiping a disk, shutting down) are denied in every mode.
  */
@@ -24,6 +25,8 @@ export interface FenceOptions {
   cwd?: string
   /** Other folders the session may use freely (temp dir, Claude Code's plan files). */
   extra?: string[]
+  /** More folders that count as its own (the user added them): edits are free, deletes ask, as in its own folder. */
+  also?: string[]
   /** 'bypass' = no questions except deletes reaching outside the folder. Default 'fenced'. */
   policy?: 'fenced' | 'bypass'
   /** Injectable for tests; resolves symlinks of the deepest existing ancestor. */
@@ -67,6 +70,9 @@ const RISKY = [
   /\breg(\.exe)?\s+(delete|add|import)\b/i,
 ]
 
+/** `T=$(mktemp ...)` (bash) or `$t = [System.IO.Path]::GetTempPath()` / `New-TemporaryFile` / `$env:TEMP` (PowerShell). */
+const TEMP_ASSIGN = /\b([A-Za-z_]\w*)=["']?\$\(\s*mktemp\b|\$([A-Za-z_]\w*)\s*=\s*\(?\s*(?:\[(?:System\.)?IO\.Path\]::GetTempPath\(\)|New-TemporaryFile|\[(?:System\.)?IO\.Path\]::GetTempFileName\(\))/gi
+
 const defaultRealpath = (p: string): string => {
   let cur = path.resolve(p)
   const tail: string[] = []
@@ -94,9 +100,14 @@ export function insideRoot(target: string, opts: FenceOptions): boolean {
   return resolved === root || resolved.startsWith(root + path.sep)
 }
 
-/** Inside the workspace or one of the scratch roots. */
+/** Inside its own folder or one the user added to it. */
+function inOwn(target: string, opts: FenceOptions): boolean {
+  return insideRoot(target, opts) || (opts.also ?? []).some((r) => insideRoot(target, { ...opts, root: r }))
+}
+
+/** Inside its own folders or one of the scratch roots. */
 function allowedPath(target: string, opts: FenceOptions): boolean {
-  if (insideRoot(target, opts)) return true
+  if (inOwn(target, opts)) return true
   return (opts.extra ?? []).some((r) => insideRoot(target, { ...opts, root: r }))
 }
 
@@ -127,6 +138,8 @@ export function shellWords(cmd: string): string[] {
  */
 function expander(env: Record<string, string | undefined>) {
   const vars = new Map<string, string>()
+  /** Set from what the command itself says (a temp folder made with mktemp); later word-level guesses don't override them. */
+  const fixed = new Set<string>()
   const home = env.USERPROFILE || env.HOME || os.homedir()
   const lookup = (name: string): string | undefined => {
     const k = name.toLowerCase()
@@ -137,7 +150,8 @@ function expander(env: Record<string, string | undefined>) {
     return hit ? env[hit] : undefined
   }
   return {
-    assign(name: string, value: string) { vars.set(name.toLowerCase(), value) },
+    assign(name: string, value: string) { if (!fixed.has(name.toLowerCase())) vars.set(name.toLowerCase(), value) },
+    fix(name: string, value: string) { vars.set(name.toLowerCase(), value); fixed.add(name.toLowerCase()) },
     expand(w: string): string | null {
       let unknown = false
       let out = w
@@ -189,12 +203,22 @@ function checkShell(toolName: string, cmd: string, opts: FenceOptions): FenceVer
 
   // paths, with variables expanded
   const ex = expander(opts.env ?? process.env)
+  // a variable holding a fresh temp folder/file: bash `T=$(mktemp -d)`, PowerShell `$t = [IO.Path]::GetTempPath()` / New-TemporaryFile
+  for (const m of cmd.matchAll(TEMP_ASSIGN)) {
+    const name = m[1] ?? m[2]
+    if (name) ex.fix(name, path.join(os.tmpdir(), 'tmp'))
+  }
   const outside: string[] = []
   const roots: string[] = []
+  /** Paths in its own folder, and in a scratch folder (the temp dir) outside it. */
+  const own: string[] = []
+  const scratch: string[] = []
   for (let i = 0; i < words.length; i++) {
     const w = words[i]!
     const bashSet = /^(?:export\s+)?([A-Za-z_]\w*)=(.*)$/s.exec(w)
     if (bashSet) { ex.assign(bashSet[1]!, ex.expand(bashSet[2]!) ?? bashSet[2]!); continue }
+    const psSet = /^\$([A-Za-z_]\w*)=(.+)$/s.exec(w) // PowerShell written without spaces: $name='mp3'
+    if (psSet && !/^\$env:/i.test(w)) { ex.assign(psSet[1]!, ex.expand(psSet[2]!) ?? psSet[2]!); continue }
     const psVar = /^\$([A-Za-z_]\w*)$/.exec(w)
     if (psVar && words[i + 1] === '=' && words[i + 2] !== undefined) { ex.assign(psVar[1]!, ex.expand(words[i + 2]!) ?? words[i + 2]!); i += 2; continue }
     if (/^\$env:\w+$/i.test(w) && words[i + 1] === '=') { i += 2; continue } // setting an environment variable
@@ -203,7 +227,9 @@ function checkShell(toolName: string, cmd: string, opts: FenceOptions): FenceVer
     const p = asPath(e, process.platform)
     if (!p) continue
     if (/^([a-z]:[\\/]?|\/)$/i.test(p) || norm(p) === norm(os.homedir())) roots.push(p)
-    if (!allowedPath(p, opts)) outside.push(p)
+    if (inOwn(p, opts)) own.push(p)
+    else if (allowedPath(p, opts)) scratch.push(p)
+    else outside.push(p)
   }
   if (deletes && roots.length) return { allow: false, reason: `${toolName} blocked: deleting from ${roots[0]} (a drive or your home folder) is never allowed` }
   const here = opts.cwd && !allowedPath(opts.cwd, opts) ? opts.cwd : null
@@ -212,6 +238,11 @@ function checkShell(toolName: string, cmd: string, opts: FenceOptions): FenceVer
     if (deletes && (outside.length || here)) return { allow: false, ask: true, reason: `${toolName}: deletes outside its folder (${outside[0] ?? here})` }
     return { allow: true }
   }
+  // Clearing up in the temp dir is routine (prototypes, test output): a delete that only touches scratch folders,
+  // by path or from a shell already sitting in one, runs without asking. Anything in its own folder still asks.
+  const cwdScratch = !!opts.cwd && !inOwn(opts.cwd, opts) && allowedPath(opts.cwd, opts)
+  const otherRisk = lower.some((w) => RISKY_VERBS.has(w) && !DELETE_VERBS.has(w)) || RISKY.some((re) => re.test(cmd))
+  if (deletes && !otherRisk && !outside.length && !own.length && (scratch.length || cwdScratch)) return { allow: true }
   const risky = lower.find((w) => RISKY_VERBS.has(w)) ?? RISKY.find((re) => re.test(cmd))?.source
   if (risky) return { allow: false, ask: true, reason: deletes ? `${toolName}: deletes files` : `${toolName}: risky command (${risky})` }
   if (outside.length) return { allow: false, ask: true, reason: `${toolName}: uses ${outside[0]}, outside its folder ${opts.root}` }

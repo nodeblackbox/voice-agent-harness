@@ -15,7 +15,7 @@ const claude = {
   rename: vi.fn().mockResolvedValue(ok), reset: vi.fn().mockResolvedValue(ok), compact: vi.fn().mockResolvedValue({ ok: true, queued: false }), remove: vi.fn().mockResolvedValue(ok), open: vi.fn().mockResolvedValue(ok),
   files: vi.fn().mockResolvedValue([]), read: vi.fn().mockResolvedValue({ kind: 'text', text: '', size: 0, truncated: false }),
   external: vi.fn().mockResolvedValue([]), externalEvents: vi.fn().mockResolvedValue([]), attach: vi.fn(),
-  folders: vi.fn().mockResolvedValue([]), pickFolder: vi.fn().mockResolvedValue(null), setMode: vi.fn().mockResolvedValue({ ok: true }), configure: vi.fn().mockResolvedValue({ ok: true }),
+  folders: vi.fn().mockResolvedValue([]), pickFolder: vi.fn().mockResolvedValue(null), setMode: vi.fn().mockResolvedValue({ ok: true }), configure: vi.fn().mockResolvedValue({ ok: true }), addFolder: vi.fn().mockResolvedValue({ ok: true }), removeFolder: vi.fn().mockResolvedValue({ ok: true }),
   account: vi.fn().mockResolvedValue({ billing: 'subscription', plan: 'Claude Max', email: 'me@example.com' }),
 }
 ;(globalThis as { window: { api?: unknown } }).window.api = { claude, settings: { set: vi.fn(async (p: object) => p) } }
@@ -423,6 +423,14 @@ describe('ClaudeView', () => {
     await click(host.querySelector('[aria-label="Effort for this session"] button:nth-child(4)') as HTMLElement)
     await click(button('Start'))
     expect(claude.start).toHaveBeenCalledWith('scraper', undefined, undefined, 'auto', 'opus', 'high')
+  })
+
+  it('shows the extra folders a session works in, and can take one away', async () => {
+    useStore.setState({ claudeSessions: [session({ folders: ['D:/data/scraper'] })], claudeSelected: 's1' })
+    await render()
+    expect(host.querySelector('[title^="Also works in D:/data/scraper"]')?.textContent).toBe('scraper')
+    await click(host.querySelector('button[aria-label="Stop working in D:/data/scraper"]') ?? undefined)
+    expect(claude.removeFolder).toHaveBeenCalledWith('s1', 'D:/data/scraper')
   })
 
   it('the header shows the model and effort, and switching calls configure', async () => {

@@ -88,6 +88,8 @@ export const IPC = {
   claudeDequeue: 'claude:dequeue',
   claudeSetMode: 'claude:set-mode',
   claudeConfigure: 'claude:configure',
+  claudeAddFolder: 'claude:add-folder',
+  claudeRemoveFolder: 'claude:remove-folder',
   claudeRename: 'claude:rename',
   claudeReset: 'claude:reset',
   claudeCompact: 'claude:compact',

@@ -255,6 +255,8 @@ export function registerIpc(d: IpcDeps): void {
   h(IPC.claudeInterrupt, (_e, id: string, clearQueue?: boolean) => d.claude.manager.interrupt(id, { clearQueue: !!clearQueue }))
   h(IPC.claudeStop, (_e, id: string) => d.claude.manager.stop(id))
   h(IPC.claudeDequeue, (_e, id: string, index: number) => d.claude.manager.dequeue(id, index))
+  h(IPC.claudeAddFolder, (_e, id: string, folder: string) => d.claude.manager.addFolder(id, String(folder ?? '')))
+  h(IPC.claudeRemoveFolder, (_e, id: string, folder: string) => d.claude.manager.removeFolder(id, String(folder ?? '')))
   h(IPC.claudeConfigure, (_e, id: string, o: { model?: string | null; effort?: CcEffort | null }) =>
     d.claude.manager.configure(id, { model: o?.model === null || typeof o?.model === 'string' ? o.model : undefined, effort: o?.effort === null || (o?.effort && CC_EFFORTS.includes(o.effort)) ? o.effort : undefined }))
   h(IPC.claudeSetMode, (_e, id: string, mode: CcMode) => (CC_MODES.includes(mode) ? d.claude.manager.setMode(id, mode) : { ok: false, error: 'Unknown mode.' }))

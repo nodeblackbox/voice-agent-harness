@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  Activity, Ban, Check, ClipboardList, Code, Coins, Copy, Ellipsis, Eye, FileCode, FolderGit2, FolderOpen, FolderTree, History, ListChecks, Octagon, Pencil, Play, Plus, RotateCcw, Send,
+  Activity, Ban, Check, ClipboardList, Code, Coins, Copy, Ellipsis, Eye, FileCode, FolderGit2, FolderOpen, FolderPlus, FolderTree, History, ListChecks, Octagon, Pencil, Play, Plus, RotateCcw, Send,
   ShieldAlert, Square, Trash2, Undo2, Wrench, X, Zap, type LucideIcon
 } from 'lucide-react'
 import { DEFAULT_CC_EFFORT, modelLabel, type CcAnswer, type CcEffort, type CcEvent, type CcMode, type CcPending, type CcQuestion, type CcSession } from '@shared/claude'
@@ -210,6 +210,10 @@ function SessionMenu({ session, onClose }: { session: CcSession; onClose: () => 
       {item(FolderOpen, 'Open folder', 'In File Explorer', () => run(window.api.claude.open(session.id, '', 'default')))}
       {item(Code, 'Open in VS Code', 'Look at or edit the files yourself', () => run(window.api.claude.open(session.id, '', 'code')))}
       {item(Copy, 'Copy folder path', session.workspace, () => { void navigator.clipboard?.writeText(session.workspace); pushToast('info', 'Path copied'); onClose() })}
+      {typeof window.api.claude.addFolder === 'function' && item(FolderPlus, 'Also work in another folder…', 'Edits there without asking; deletes still ask', () => {
+        onClose()
+        void window.api.claude.pickFolder().then((p) => { if (p) void check(window.api.claude.addFolder(session.id, p)) })
+      })}
       <div style={{ height: 1, background: T.border, margin: '4px 0' }} />
       {confirm === 'reset'
         ? item(RotateCcw, 'Click again to start fresh', 'Forgets the conversation. Files stay.', () => run(window.api.claude.reset(session.id)), T.amber)
@@ -271,8 +275,21 @@ function Header({ session, touched, toolCalls }: { session: CcSession; touched: 
         <button type="button" onClick={() => void check(window.api.claude.open(session.id, '', 'default'))} className="text-xs truncate block max-w-full text-left" style={{ color: T.text3, fontFamily: T.mono, cursor: 'pointer', background: 'transparent' }} title="Open folder">
           {session.workspace}
         </button>
+        {!!session.folders?.length && (
+          <div className="flex flex-wrap gap-1 mt-1">
+            {session.folders.map((f) => (
+              <span key={f} title={`Also works in ${f}: edits without asking, deletes ask`} className="inline-flex items-center gap-1 rounded-full pl-2 pr-1 text-xs max-w-full" style={{ height: 20, background: alpha(T.steel, 10), color: T.steel, border: `1px solid ${alpha(T.steel, 28)}`, fontFamily: T.mono }}>
+                <FolderPlus size={10} style={{ flexShrink: 0 }} />
+                <span className="truncate" style={{ maxWidth: 200 }}>{f.split(/[\\/]/).filter(Boolean).pop() ?? f}</span>
+                <button type="button" aria-label={`Stop working in ${f}`} onClick={() => void check(window.api.claude.removeFolder(session.id, f))} className="inline-flex items-center justify-center rounded-full" style={{ width: 14, height: 14, cursor: 'pointer', background: 'transparent', color: T.text3 }}>
+                  <X size={10} />
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
       </div>
-      <div className="hidden lg:flex items-center gap-3 text-xs" style={{ color: T.text3, fontFamily: T.mono }}>
+      <div className="hidden xl:flex items-center gap-3 text-xs" style={{ color: T.text3, fontFamily: T.mono }}>
         <span title={costNote(session)} className="inline-flex items-center gap-1"><Coins size={11} />${session.costUsd.toFixed(3)}</span>
         <span title="Files changed" className="inline-flex items-center gap-1"><FileCode size={11} />{touched}</span>
         <span title="Tool calls" className="inline-flex items-center gap-1"><Wrench size={11} />{toolCalls}</span>

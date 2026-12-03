@@ -28,6 +28,7 @@ export const realSdk: CcSdk = (o) => {
       cwd: o.cwd,
       model: o.model,
       ...(o.effort ? { effort: o.effort } : {}),
+      ...(o.additionalDirectories?.length ? { additionalDirectories: o.additionalDirectories } : {}),
       ...(o.appendSystemPrompt ? { systemPrompt: { type: 'preset' as const, preset: 'claude_code' as const, append: o.appendSystemPrompt } } : {}),
       resume: o.resume,
       forkSession: o.fork || undefined,

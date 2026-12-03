@@ -75,6 +75,8 @@ interface Rt {
   ctxMark?: number
   /** The brief text the live run started with: a changed file restarts the run (resumed) before the next prompt. */
   briefSent?: string
+  /** The extra folders its live run was told about (joined), to reload it when they change. */
+  foldersSent?: string
   /** The model and effort its live run was started with or last switched to. */
   applied?: { model: string; effort: CcEffort }
   /** A run replaced because its brief changed: its last messages no longer count. */
@@ -115,6 +117,8 @@ export interface StartOpts {
   model?: string
   /** Thinking effort instead of the global setting. */
   effort?: CcEffort
+  /** More folders it may work in as its own (full paths of existing folders). */
+  folders?: string[]
   /** Standing brief text: saved as the brief file (not for a project folder, which is never written to). */
   brief?: string
   /** Brief file name inside the folder (default BRIEF.md when text is given). Read on every run. */
@@ -224,10 +228,16 @@ export class ClaudeSessionManager {
       for (let i = 2; taken.has(slug); i++) slug = `${slugify(name)}-${i}`
       workspace = path.join(root, slug)
     }
+    const also: string[] = []
+    for (const f of opts.folders ?? []) {
+      const c = checkExtraFolder(f, workspace)
+      if (!c.ok) return c
+      if (!also.some((x) => x.toLowerCase() === c.folder.toLowerCase())) also.push(c.folder)
+    }
     const t = this.now()
     const s: CcSession = {
       id: `cc${++this.seq}-${t.toString(36)}`, name: name.trim() || path.basename(workspace), workspace, status: 'idle', mode: opts.mode ?? this.defaultMode,
-      ...(external ? { external } : {}), ...(opts.model?.trim() ? { model: opts.model.trim() } : {}), ...(opts.effort ? { effort: opts.effort } : {}), ...(briefFile ? { brief: briefFile } : {}),
+      ...(external ? { external } : {}), ...(opts.model?.trim() ? { model: opts.model.trim() } : {}), ...(opts.effort ? { effort: opts.effort } : {}), ...(also.length ? { folders: also } : {}), ...(briefFile ? { brief: briefFile } : {}),
       ...(opts.autoCompact ? { autoCompact: true } : {}), queued: [], lastSummary: '', costUsd: 0, turns: 0, createdAt: t, updatedAt: t,
     }
     if (!external) try { (this.d.mkdir ?? ((p) => fs.mkdirSync(p, { recursive: true })))(workspace) } catch (e) {
@@ -450,6 +460,33 @@ export class ClaudeSessionManager {
     return { ok: true, session: this.snap(r) }
   }
 
+  /** Let it work in another folder as its own (edits free, deletes ask), from its next turn. */
+  addFolder(id: string, folder: string): CcResult<{ session: CcSession }> {
+    const r = this.rts.get(id)
+    if (!r) return { ok: false, error: 'No such session.' }
+    const c = checkExtraFolder(folder, r.s.workspace)
+    if (!c.ok) return c
+    const list = r.s.folders ?? []
+    if (list.some((x) => x.toLowerCase() === c.folder.toLowerCase())) return { ok: true, session: this.snap(r) }
+    r.s.folders = [...list, c.folder]
+    this.log(r, 'status', `Can also work in ${c.folder}`)
+    this.changed(r)
+    return { ok: true, session: this.snap(r) }
+  }
+
+  removeFolder(id: string, folder: string): CcResult<{ session: CcSession }> {
+    const r = this.rts.get(id)
+    if (!r) return { ok: false, error: 'No such session.' }
+    const want = path.resolve(folder).toLowerCase()
+    const list = (r.s.folders ?? []).filter((x) => x.toLowerCase() !== want)
+    if (list.length === (r.s.folders ?? []).length) return { ok: false, error: `It doesn't have ${folder}.` }
+    if (list.length) r.s.folders = list
+    else delete r.s.folders
+    this.log(r, 'status', `No longer works in ${path.resolve(folder)}`)
+    this.changed(r)
+    return { ok: true, session: this.snap(r) }
+  }
+
   rename(id: string, name: string): CcResult {
     const r = this.rts.get(id)
     if (!r) return { ok: false, error: 'No such session.' }
@@ -650,13 +687,15 @@ export class ClaudeSessionManager {
 
   /** An idle live run keeps the brief it started with; when the file changed, swap it for a resumed run that has the new text. */
   private refreshBrief(r: Rt): void {
-    if (!r.run || !r.s.brief || r.s.status === 'running') return
-    if (this.readBrief(r) === (r.briefSent ?? '')) return
+    if (!r.run || r.s.status === 'running') return
+    const briefChanged = !!r.s.brief && this.readBrief(r) !== (r.briefSent ?? '')
+    const foldersChanged = (r.s.folders ?? []).join('|') !== (r.foldersSent ?? '')
+    if (!briefChanged && !foldersChanged) return
     const old = r.run
     r.retired = old
     r.run = undefined
     r.input = undefined
-    this.log(r, 'status', 'Its brief changed: reloading it.')
+    this.log(r, 'status', briefChanged ? 'Its brief changed: reloading it.' : 'Its folders changed: reloading it.')
     try { old.close() } catch { /* already gone */ }
   }
 
@@ -666,6 +705,8 @@ export class ClaudeSessionManager {
     r.input = input
     const brief = this.readBrief(r)
     r.briefSent = brief
+    const also = r.s.folders ?? []
+    r.foldersSent = also.join('|')
     const w = this.want(r)
     r.applied = w
     const run = this.d.sdk({
@@ -673,6 +714,7 @@ export class ClaudeSessionManager {
       model: w.model || undefined,
       effort: w.effort,
       ...(brief ? { appendSystemPrompt: brief } : {}),
+      ...(also.length ? { additionalDirectories: also } : {}),
       resume: r.s.sdkSessionId,
       fork: r.s.forkOnResume && !!r.s.sdkSessionId,
       permissionMode: sdkMode(this.modeOf(r)),
@@ -680,7 +722,7 @@ export class ClaudeSessionManager {
       canUseTool: (name, inp, meta) => this.canUseTool(r, name, inp, meta),
       gate: (name, inp, cwd) => {
         const v = checkToolUse(name, inp, {
-          root: r.s.workspace, cwd, extra: this.d.scratch ?? scratchRoots(), policy: this.modeOf(r) === 'bypass' ? 'bypass' : 'fenced',
+          root: r.s.workspace, cwd, extra: this.d.scratch ?? scratchRoots(), also: r.s.folders ?? [], policy: this.modeOf(r) === 'bypass' ? 'bypass' : 'fenced',
         })
         if (!v.allow && !v.ask) this.log(r, 'denied', v.reason)
         return v
@@ -921,4 +963,15 @@ function parseQuestions(input: Record<string, unknown>): CcQuestion[] {
     options: (Array.isArray(q.options) ? q.options : []).map((o: any) => ({ label: String(o.label ?? ''), description: o.description ? String(o.description) : undefined })),
     multiSelect: !!q.multiSelect,
   })).filter((q) => q.question && q.options.length)
+}
+
+/** An extra folder for a session: an existing, specific folder (not a drive or top-level folder), not its own. */
+function checkExtraFolder(folder: string, workspace: string): { ok: true; folder: string } | { ok: false; error: string } {
+  const f = folder.trim()
+  if (!f || !path.isAbsolute(f)) return { ok: false, error: `Give the full path of the folder, not "${folder}".` }
+  const abs = path.resolve(f)
+  if (!fs.existsSync(abs) || !fs.statSync(abs).isDirectory()) return { ok: false, error: `No such folder: ${abs}` }
+  if (abs.split(/[\\/]/).filter(Boolean).length < 3) return { ok: false, error: 'That folder is too broad (a drive or top-level folder). Pick a project folder.' }
+  if (insideRoot(abs, { root: workspace })) return { ok: false, error: 'That is already inside its own folder.' }
+  return { ok: true, folder: abs }
 }

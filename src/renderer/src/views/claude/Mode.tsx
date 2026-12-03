@@ -8,7 +8,7 @@ import { useStore } from '../../state/store'
 export const MODES: Record<CcMode, { label: string; icon: LucideIcon; color: string; blurb: string }> = {
   plan: { label: 'Plan', icon: ClipboardList, color: T.cyan, blurb: 'Plans first. Nothing changes until you approve the plan.' },
   ask: { label: 'Ask', icon: Hand, color: T.steel, blurb: 'Every shell command waits for your yes.' },
-  auto: { label: 'Auto', icon: FastForward, color: T.green, blurb: 'No questions inside its folder. Going outside it, deleting or pushing asks.' },
+  auto: { label: 'Auto', icon: FastForward, color: T.green, blurb: 'No questions inside its folder. Going outside it, deleting (except in the temp folder) or pushing asks.' },
   bypass: { label: 'Bypass', icon: ShieldOff, color: T.bypass, blurb: 'No questions at all. Deletes outside its folder ask; wiping disks never runs.' }
 }
 

@@ -132,6 +132,8 @@ export interface CcSession {
   model?: string
   /** How hard it thinks. Empty: the global setting. */
   effort?: CcEffort
+  /** More folders it works in as its own, besides `workspace` (edits free, deletes ask). */
+  folders?: string[]
   /** The model and effort its live run actually uses right now (after the global and Plan-mode settings). */
   running?: { model: string; effort: CcEffort }
   /** Name of its standing brief file inside its folder. Read on every run and appended to the system prompt. */
