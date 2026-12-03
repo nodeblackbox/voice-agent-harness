@@ -175,3 +175,36 @@ export const isMedia = (p: string) => isImage(p) || isVideo(p) || isAudio(p)
 export const isHtml = (p: string) => ['html', 'htm'].includes(ext(p))
 /** URL that serves a workspace file through the main process (`ccws://` protocol). */
 export const wsUrl = (id: string, rel: string) => `ccws://${id}/${rel.split('/').map(encodeURIComponent).join('/')}`
+
+/** Hosts the preview may load: this machine only. */
+const LOCAL_HOST = /^(localhost|127\.0\.0\.1|0\.0\.0\.0)$/i
+
+/**
+ * Turn what the user typed into a local address to preview ("3000", "localhost:5173/app", "http://127.0.0.1:8000"),
+ * or null when it is not one. 0.0.0.0 becomes localhost (servers print it; browsers cannot open it everywhere).
+ */
+export function localUrl(input: string): string | null {
+  let s = input.trim()
+  if (!s) return null
+  if (/^\d{2,5}$/.test(s)) s = `localhost:${s}`
+  if (!/^https?:\/\//i.test(s)) s = `http://${s}`
+  let u: URL
+  try { u = new URL(s) } catch { return null }
+  if (!LOCAL_HOST.test(u.hostname)) return null
+  if (u.hostname === '0.0.0.0') u.hostname = 'localhost'
+  return u.toString()
+}
+
+/** Local web addresses a session printed (dev servers: "Local: http://localhost:5173/"), newest first, unique. */
+export function localUrls(events: CcEvent[]): string[] {
+  const seen: string[] = []
+  for (let i = events.length - 1; i >= 0 && seen.length < 6; i--) {
+    const e = events[i]!
+    if (e.kind !== 'tool_result' && e.kind !== 'text' && e.kind !== 'result') continue
+    for (const m of e.text.matchAll(/https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0):\d{2,5}(?:\/[^\s'"`)<>\]]*)?/gi)) {
+      const u = localUrl(m[0].replace(/[.,;:]+$/, ''))
+      if (u && !seen.includes(u)) seen.push(u)
+    }
+  }
+  return seen
+}

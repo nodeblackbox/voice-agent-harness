@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { CcEvent } from '@shared/claude'
-import { ago, buildFeed, buildTree, fmtDuration, latestTodos, relPath, toolFamily, toolStats, touchedFiles, turnStart, wsUrl } from './feed'
+import { ago, buildFeed, buildTree, fmtDuration, latestTodos, relPath, toolFamily, toolStats, touchedFiles, turnStart, wsUrl, localUrl, localUrls } from './feed'
 
 const ev = (kind: CcEvent['kind'], text: string, extra: Partial<CcEvent> = {}, t = 1): CcEvent => ({ t, kind, text, ...extra })
 const WS = 'D:\\ws\\slop'
@@ -79,5 +79,28 @@ describe('tree and formatting', () => {
     expect(fmtDuration(125_000)).toBe('2m 05s')
     expect(ago(0, 90_000)).toBe('1m ago')
     expect(wsUrl('cc1-x', 'my dir/a b.html')).toBe('ccws://cc1-x/my%20dir/a%20b.html')
+  })
+})
+
+describe('preview addresses', () => {
+  it('reads a port, a host:port or a full local address; refuses anything not on this computer', () => {
+    expect(localUrl('3000')).toBe('http://localhost:3000/')
+    expect(localUrl('localhost:5173/app')).toBe('http://localhost:5173/app')
+    expect(localUrl('http://127.0.0.1:8000')).toBe('http://127.0.0.1:8000/')
+    expect(localUrl('http://0.0.0.0:4321/')).toBe('http://localhost:4321/')
+    expect(localUrl('https://example.com')).toBeNull()
+    expect(localUrl('192.168.1.5:3000')).toBeNull()
+    expect(localUrl('')).toBeNull()
+  })
+
+  it('finds the addresses a dev server printed, newest first, without duplicates', () => {
+    const ev = (kind: CcEvent['kind'], text: string, ts: number) => ({ kind, text, t: ts }) as CcEvent
+    const events = [
+      ev('tool_result', '  VITE v6  ready in 300 ms\n  ➜  Local:   http://localhost:5173/\n  ➜  Network: use --host', 1),
+      ev('text', 'The API runs at http://127.0.0.1:8000/docs.', 2),
+      ev('tool', 'curl http://localhost:9999', 3), // a command, not output
+      ev('result', 'Done: open http://localhost:5173/ to see it.', 4)
+    ]
+    expect(localUrls(events)).toEqual(['http://localhost:5173/', 'http://127.0.0.1:8000/docs'])
   })
 })

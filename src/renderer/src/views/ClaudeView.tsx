@@ -22,7 +22,7 @@ import { MODES, ModeBadge, ModeChooser, ModeMenu, modeOf } from './claude/Mode'
 import { EffortChooser, ModelChooser, ModelMenu, useCcDefaults } from './claude/Model'
 import { useDraft } from '../state/inputDrafts'
 import { Preview } from './claude/Preview'
-import { ago, isHtml, touchedFiles, turnStart } from './claude/feed'
+import { ago, isHtml, localUrls, touchedFiles, turnStart } from './claude/feed'
 
 const EMPTY: CcEvent[] = []
 /** The mode sessions without one of their own use (older saved sessions). */
@@ -385,10 +385,11 @@ function Detail({ session }: { session: CcSession }) {
   const preview = useCallback((rel: string) => { setPage(rel); setTab('preview') }, [])
   const fileCount = (files ?? []).filter((f) => !f.dir).length
   const hasPage = (files ?? []).some((f) => !f.dir && isHtml(f.path))
+  const detected = useMemo(() => localUrls(events), [events])
   const tabs: Array<{ id: Tab; label: string; icon: LucideIcon; badge?: string }> = [
     { id: 'activity', label: 'Activity', icon: Activity, badge: toolCalls ? String(toolCalls) : undefined },
     { id: 'files', label: 'Files', icon: FolderTree, badge: unavailable ? '!' : files ? String(fileCount) : undefined },
-    { id: 'preview', label: 'Preview', icon: Eye, badge: hasPage ? 'live' : undefined }
+    { id: 'preview', label: 'Preview', icon: Eye, badge: hasPage || detected.length ? 'live' : undefined }
   ]
   return (
     <FileMenuProvider id={session.id} workspace={session.workspace} onPreview={preview} onMention={mention}>
@@ -434,7 +435,7 @@ function Detail({ session }: { session: CcSession }) {
             onPreview={preview}
           />
         )}
-        {tab === 'preview' && (unavailable ? <RestartNotice what="the live preview" /> : <Preview id={session.id} files={files} page={page} onPage={setPage} pulse={pulse} />)}
+        {tab === 'preview' && (unavailable ? <RestartNotice what="the live preview" /> : <Preview id={session.id} files={files} page={page} onPage={setPage} pulse={pulse} detected={detected} />)}
       </div>
       <Composer session={session} insert={insert} />
     </div>
