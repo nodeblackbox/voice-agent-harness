@@ -4,11 +4,11 @@ import {
   ShieldAlert, Square, Trash2, Undo2, Wrench, X, Zap, type LucideIcon
 } from 'lucide-react'
 import { DEFAULT_CC_EFFORT, modelLabel, type CcAnswer, type CcEffort, type CcEvent, type CcMode, type CcPending, type CcQuestion, type CcSession } from '@shared/claude'
-import type { ClaudeSettings } from '@shared/types'
+import { DEFAULT_HANDOFF, type ClaudeSettings } from '@shared/types'
 import { T, alpha, TERM } from '../theme'
-import { useStore } from '../state/store'
+import { keyedProviders, useStore } from '../state/store'
 import { statusColor, statusLabel, waitingOnUser } from '../state/claude'
-import { Btn, Card, Dot, Empty, Page, SectionTitle, Tag, TextInput, Toggle } from '../components/primitives'
+import { Btn, Card, Dot, Empty, Page, SectionTitle, Select, Tag, TextInput, Toggle } from '../components/primitives'
 import { AccountBadge, costNote, useClaudeAccount } from './claude/Account'
 import { Activity as ActivityFeed } from './claude/Activity'
 import { Browse } from './claude/Browse'
@@ -571,7 +571,12 @@ function NewSession({ onDone, root }: { onDone: () => void; root: string }) {
 
 function ClaudeSettingsCard({ s }: { s: ClaudeSettings }) {
   const updateSettings = useStore((st) => st.updateSettings)
+  const models = useStore((st) => st.models)
+  const keys = useStore((st) => st.keys)
+  const keyed = useMemo(() => keyedProviders(keys), [keys])
   const set = (patch: Partial<ClaudeSettings>) => void updateSettings({ claude: { ...s, ...patch } })
+  const h = { ...DEFAULT_HANDOFF, ...(s.handoff ?? {}) }
+  const setH = (patch: Partial<typeof h>) => set({ handoff: { ...h, ...patch } })
   return (
     <Card pad={14} className="flex flex-col gap-3">
       <div className="flex items-center justify-between">
@@ -601,6 +606,39 @@ function ClaudeSettingsCard({ s }: { s: ClaudeSettings }) {
         <SectionTitle>While planning (Plan mode): model and effort</SectionTitle>
         <ModelChooser value={s.planModel ?? ''} onChange={(v) => set({ planModel: v })} inherit="Same" inheritNote="Plans on the session's normal model." label="Plan mode model" />
         <EffortChooser value={s.planEffort ?? ''} onChange={(v) => set({ planEffort: v || undefined })} inherit="Same" inheritNote="Plans with the session's normal effort." label="Plan mode effort" />
+      </div>
+      <div className="flex flex-col gap-2">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <div className="text-sm" style={{ color: T.text }}>Write a full brief from the conversation</div>
+            <div className="text-xs" style={{ color: T.text3, lineHeight: 1.45 }}>
+              Before a task goes to a session, a model rewrites it with your own words, the context, constraints and what done looks like. Adds a few seconds in the background; the voice reply is not held up.
+            </div>
+          </div>
+          <Toggle on={h.enabled} onChange={(v) => setH({ enabled: v })} />
+        </div>
+        {h.enabled && (
+          <>
+            <div className="flex flex-col gap-1">
+              <SectionTitle>Written by</SectionTitle>
+              <Select
+                value={h.model}
+                onChange={(v) => setH({ model: v })}
+                options={[{ id: '', label: 'Same as the voice model' }, ...models.map((m) => {
+                  const locked = keyed !== null && !keyed.has(m.provider)
+                  return { id: m.id, label: `${m.label} · ${m.providerLabel}${locked ? ' · no key' : ''}`, disabled: locked }
+                })]}
+              />
+            </div>
+            <div className="flex flex-col gap-1">
+              <SectionTitle>Reads the last</SectionTitle>
+              <span className="inline-flex items-center gap-2">
+                <input type="range" aria-label="Messages the brief writer reads" min={2} max={40} step={1} value={h.turns} onChange={(e) => setH({ turns: Number(e.target.value) })} style={{ flex: 1 }} />
+                <span className="text-xs" style={{ color: T.text, fontFamily: T.mono, whiteSpace: 'nowrap' }}>{h.turns} messages</span>
+              </span>
+            </div>
+          </>
+        )}
       </div>
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <div style={{ flex: '1 1 220px', minWidth: 0 }}>

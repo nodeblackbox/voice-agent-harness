@@ -180,3 +180,47 @@ describe('claude prompt context', () => {
     expect(r.failed).toHaveLength(1)
   })
 })
+
+describe('claude tools: handoff brief', () => {
+  function withHandoff(handoff: (task: string, s: any, isNew: boolean) => Promise<string>) {
+    const prompts: string[] = []
+    const m = new ClaudeSessionManager({
+      sdk: (o) => {
+        void (async () => { for await (const x of o.input as AsyncIterable<any>) prompts.push(x.message.content) })()
+        return { messages: never, interrupt: async () => {}, close: () => {} }
+      },
+      workspaceRoot: 'C:\fake\ws', mkdir: () => {}, defaultMode: 'auto', maxSessions: 4,
+    })
+    const tools = claudeTools(m, { handoff }) as Record<string, { execute: (a: any, o: any) => Promise<any> }>
+    const call = (name: string, args: Record<string, unknown> = {}) => tools[name]!.execute(args, { toolCallId: 't', messages: [] })
+    return { m, prompts, call }
+  }
+  const flush = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r)) }
+
+  it('claude_start replies at once and sends the written brief when it is ready', async () => {
+    let release!: (s: string) => void
+    const seen: Array<[string, boolean]> = []
+    const { m, prompts, call } = withHandoff((task, _s, isNew) => { seen.push([task, isNew]); return new Promise((r) => { release = r }) })
+    const r = await call('claude_start', { name: 'Sound', task: 'make three sounds' })
+    expect(r).toMatchObject({ status: 'started', task: expect.stringContaining('writing its full brief') })
+    expect(m.list()[0]!.status).toBe('idle') // nothing sent yet
+    release('## Task\nMake three loopable sounds, the brum-bum heartbeat first.')
+    await flush()
+    expect(seen).toEqual([['make three sounds', true]])
+    expect(prompts).toEqual(['## Task\nMake three loopable sounds, the brum-bum heartbeat first.'])
+  })
+
+  it('claude_send goes through the writer too; a failed writer falls back to the task', async () => {
+    const { prompts, call } = withHandoff(() => Promise.reject(new Error('down')))
+    await call('claude_start', { name: 'S' })
+    expect(await call('claude_send', { session: 'S', prompt: 'add tests' })).toMatchObject({ status: 'sending' })
+    await flush()
+    expect(prompts).toEqual(['add tests'])
+  })
+
+  it('without a writer, tasks go straight through as before', async () => {
+    const { m, call } = setup()
+    await call('claude_start', { name: 'Plain', task: 'do it' })
+    expect(m.list()[0]!.status).toBe('running')
+  })
+})

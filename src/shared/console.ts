@@ -379,6 +379,10 @@ export function describe(e: ConsoleEntry): ConsoleRow {
       return row('Left out of this reply, a background job does it', Array.isArray(d.tools) ? (d.tools as unknown[]).map(str).join(', ') : '', 'dim', { noisy: true })
     case 'runbook.usage':
       return row('Runbook model token use', `${fmtTokens(num(d.inputTokens) ?? 0)} in / ${fmtTokens(num(d.outputTokens) ?? 0)} out tokens`, 'dim', { noisy: true })
+    case 'claude.handoff':
+      return d.rewritten
+        ? row(`Brief written for ${str(d.session)}`, join(model(d.model), `${str(d.taskChars)} → ${str(d.briefChars)} characters`, `from ${str(d.turns)} messages`, ms(d.ms), `${fmtTokens(num(d.inputTokens) ?? 0)} in / ${fmtTokens(num(d.outputTokens) ?? 0)} out tokens`), 'accent')
+        : row(`Sent ${str(d.session)} the task as written`, d.error ? `brief writer: ${str(d.error)}` : 'no conversation to add', d.error ? 'warn' : 'dim')
     case 'playbook.usage':
       return row('Playbook drafter token use', `${fmtTokens(num(d.inputTokens) ?? 0)} in / ${fmtTokens(num(d.outputTokens) ?? 0)} out tokens`, 'dim', { noisy: true })
     case 'playbooks.invalid': {

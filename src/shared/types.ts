@@ -646,6 +646,15 @@ export interface LocationSettings {
   manual: string
 }
 
+export interface HandoffSettings {
+  enabled: boolean
+  /** Model that writes the brief (a chat model id); empty = the model the voice turn runs on. */
+  model: string
+  /** How many recent messages (yours and the agent's) it reads. */
+  turns: number
+}
+export const DEFAULT_HANDOFF: HandoffSettings = { enabled: true, model: '', turns: 12 }
+
 export interface ClaudeSettings {
   /** Voice control of Claude Code sessions (adds the claude_* tools and the Claude view). */
   enabled: boolean
@@ -659,6 +668,8 @@ export interface ClaudeSettings {
   planModel?: string
   /** Effort while in Plan mode; empty = its normal effort. */
   planEffort?: CcEffort
+  /** Rewrite what the voice model sends a session into a full brief using the recent conversation. */
+  handoff?: HandoffSettings
   /** Sessions open at once (idle, working or waiting); stopped ones don't count. 1-24. */
   maxSessions: number
   /** Written once the limit has a setting: a stored 4 without it is the old fixed limit, not a choice. */

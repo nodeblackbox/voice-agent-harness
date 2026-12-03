@@ -61,8 +61,25 @@ function line(e: CcEvent): string | null {
  * Voice-callable control of Claude Code sessions. Every tool returns immediately (sessions run in the
  * background and report back through events), so the 25 s tool-stall timeout never applies.
  */
-export function claudeTools(m: ClaudeSessionManager): ToolSet {
+export interface ClaudeToolOptions {
+  /**
+   * Turn a task into a full brief from the recent conversation (see core/claude/handoff). When set, tasks are
+   * sent once the brief is written, a few seconds later, so the voice reply is not held up.
+   */
+  handoff?: (task: string, s: CcSession, isNew: boolean) => Promise<string>
+}
+
+export function claudeTools(m: ClaudeSessionManager, opts: ClaudeToolOptions = {}): ToolSet {
   const find = (ref: string) => m.find(ref)
+  /** Send `task` to a session, through the brief writer when it is on. Returns whether it went through the writer. */
+  const deliver = (s: CcSession, task: string, isNew: boolean, now = false): boolean => {
+    if (!opts.handoff) return false
+    void opts.handoff(task, s, isNew).then(
+      (text) => { m.send(s.id, text || task, { now }) },
+      () => { m.send(s.id, task, { now }) }
+    )
+    return true
+  }
 
   return {
     claude_list: tool({
@@ -94,10 +111,14 @@ export function claudeTools(m: ClaudeSessionManager): ToolSet {
       }),
       execute: async ({ name, task, folder, mode, model, effort, also_folders, brief: standing, auto_compact, more }) => {
         const results = [{ name, task, folder }, ...(more ?? [])].map((s) => {
-          const r = m.start(s.name, s.task || undefined, {
+          const viaBrief = !!opts.handoff && !!s.task?.trim()
+          const r = m.start(s.name, viaBrief ? undefined : s.task || undefined, {
             folder: s.folder || undefined, mode: mode || undefined, model: model || undefined, effort: (effort || undefined) as CcEffort | undefined, folders: also_folders?.length ? also_folders : undefined, brief: standing || undefined, autoCompact: auto_compact || undefined
           })
-          return r.ok ? { status: 'started', session: brief(r.session, m) } : { status: 'failed', name: s.name, error: r.error }
+          if (r.ok && viaBrief) deliver(r.session, s.task, true)
+          return r.ok
+            ? { status: 'started', session: brief(r.session, m), ...(viaBrief ? { task: 'writing its full brief from this conversation; it starts work in a few seconds' } : {}) }
+            : { status: 'failed', name: s.name, error: r.error }
         })
         return results.length === 1 ? results[0] : { started: results.filter((r) => r.status === 'started').length, results }
       }
@@ -122,6 +143,7 @@ export function claudeTools(m: ClaudeSessionManager): ToolSet {
         }
         const f = find(session)
         if (!f.ok) return { status: 'failed', error: f.error }
+        if (deliver(f.session, prompt, false, mode === 'now')) return { status: 'sending', session: f.session.name, note: 'writing the full instruction from this conversation; it goes in a few seconds' }
         return sendTo(f.session)
       }
     }),

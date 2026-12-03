@@ -34,6 +34,9 @@ import { toolLabel } from './speech/fillers'
 import { describeInput, describeOutput, mcpServerOf, toolKind } from './tools/describe'
 import { claudeContextBlock, claudeTools } from './tools/claude'
 import type { ClaudeSessionManager } from './claude/manager'
+import { writeHandoff } from './claude/handoff'
+import type { CcSession } from '@shared/claude'
+import { DEFAULT_HANDOFF } from '@shared/types'
 import { skillsBlock } from './prompts/skills'
 import { Speaker } from './speech/speaker'
 import { LatencyEstimate, firstChunkWords } from './speech/pace'
@@ -1715,6 +1718,33 @@ export class Agent {
     return app ? `this app itself (your own source code), in the folder ${app}` : 'none'
   }
 
+  /**
+   * The full brief for a Claude Code session: the voice model's task plus the recent conversation, rewritten by the
+   * handoff model (Settings, else this turn's model). Falls back to the task as it was on any failure.
+   */
+  private async handoffBrief(task: string, cs: CcSession, isNew: boolean, turnModel: ModelInfo, s: Settings): Promise<string> {
+    const h = { ...DEFAULT_HANDOFF, ...(s.claude.handoff ?? {}) }
+    const model = (h.model && findModel(h.model)) || turnModel
+    const turns = this.messages
+      .filter((m) => (m.role === 'user' || m.role === 'assistant') && !m.streaming && m.text.trim())
+      .slice(-Math.max(2, h.turns))
+      .map((m) => ({ role: m.role as 'user' | 'assistant', text: m.spokenText && m.interrupted ? m.spokenText : m.text }))
+    const t0 = Date.now()
+    let inputTokens = 0
+    let outputTokens = 0
+    const r = await writeHandoff(
+      { task, turns, project: this.projectName(s), session: { name: cs.name, workspace: cs.workspace, external: cs.external, folders: cs.folders, isNew, lastSummary: cs.lastSummary } },
+      async (system, prompt) => {
+        const out = await generateText({ model: this.factory.create(model).model, system, prompt, maxOutputTokens: 1400, temperature: 0.2, abortSignal: AbortSignal.timeout(30_000) })
+        inputTokens = out.usage.inputTokens ?? 0
+        outputTokens = out.usage.outputTokens ?? 0
+        return out.text
+      }
+    )
+    this.tr('claude.handoff', { session: cs.name, model: model.id, ms: Date.now() - t0, rewritten: r.rewritten, taskChars: task.length, briefChars: r.text.length, turns: turns.length, inputTokens, outputTokens, ...(r.error ? { error: r.error } : {}) })
+    return r.text
+  }
+
   /** The read-only PC tools are offered when they are on and at least one folder is approved. */
   private exploreOn(s: Settings): boolean {
     return !!s.explore?.enabled && this.explorer.roots().length > 0
@@ -1823,7 +1853,10 @@ export class Agent {
       Object.assign(tools, exploreTools({ module: this.explorer, run: s.explore.agent ? (goal, mayEdit, signal) => this.exploreWith(goal, mayEdit, model, s, signal) : undefined }))
     }
     if (this.deps.mcp.enabled()) Object.assign(tools, mcpTools(this.deps.mcp))
-    if (this.claudeOn(s)) Object.assign(tools, claudeTools(this.deps.claude!))
+    if (this.claudeOn(s)) {
+      const h = { ...DEFAULT_HANDOFF, ...(s.claude.handoff ?? {}) }
+      Object.assign(tools, claudeTools(this.deps.claude!, h.enabled ? { handoff: (task, cs, isNew) => this.handoffBrief(task, cs, isNew, model, s) } : {}))
+    }
     if (this.deps.diagrams) Object.assign(tools, diagramTools(this.deps.diagrams, () => this.sessionId))
     if (this.deps.linear?.configured) Object.assign(tools, linearTools(this.deps.linear, this.linearConfirms))
     const admin = this.deps.playbookAdmin
