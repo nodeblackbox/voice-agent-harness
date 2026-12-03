@@ -104,3 +104,14 @@ answers in ~2.4 s on the Max login: `rate_limits.five_hour` and `.seven_day` wit
 The method is marked unstable, so the app calls it defensively (missing method or odd answer = "not available").
 Today's tokens come from the transcripts instead (~/.claude/projects/**/*.jsonl, only files changed today: 34 files,
 ~1.2 s); a streamed reply repeats its `message.id` once per content block, so count each id once.
+
+## 11: the usage endpoint directly (2026-12-03)
+
+`GET https://api.anthropic.com/api/oauth/usage` with Claude Code's own login (`~/.claude/.credentials.json`
+claudeAiOauth.accessToken, header `anthropic-beta: oauth-2025-04-20`) answers 200 with more than the SDK call:
+a `limits` list (`session`, `weekly_all`, `weekly_scoped` with `scope.model.display_name` e.g. "Fable",
+`percent_precise`, `resets_at`, `is_active` = the binding one) and `seven_day_breakdown.rows` (share of the week
+by product: Claude Code 83%, Chats 16%). Reportedly ~5 requests per token before 429, so the app reads it on a
+schedule (15 min default, 2 min floor for manual refresh, 15 min+ backoff after 429), keeps readings in
+userData/claude-usage.json, and falls back to the SDK route on 401 (that refreshes the token).
+The same window's `resets_at` differs by under a second between readings: compare with a tolerance.

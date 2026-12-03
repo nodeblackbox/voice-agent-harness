@@ -652,6 +652,18 @@ function ClaudeSettingsCard({ s }: { s: ClaudeSettings }) {
           <span className="text-sm" style={{ color: T.text, fontFamily: T.mono, width: 22, textAlign: 'right' }}>{s.maxSessions}</span>
         </span>
       </div>
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <div style={{ flex: '1 1 220px', minWidth: 0 }}>
+          <div className="text-sm" style={{ color: T.text }}>Read plan usage every</div>
+          <div className="text-xs" style={{ color: T.text3 }}>How often the Usage card reads your plan limits, and the length of each bar in its chart. The usage service turns away frequent requests, so keep this at 10 minutes or more. Today's token counts are read from this computer and stay live.</div>
+        </div>
+        <Select
+          value={String(s.usageEveryMin ?? 15)}
+          onChange={(v) => set({ usageEveryMin: Number(v) })}
+          options={[{ id: '10', label: '10 minutes' }, { id: '15', label: '15 minutes' }, { id: '30', label: '30 minutes' }, { id: '60', label: 'Hour' }]}
+          width={140}
+        />
+      </div>
     </Card>
   )
 }

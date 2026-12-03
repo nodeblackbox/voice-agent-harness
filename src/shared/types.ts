@@ -686,6 +686,8 @@ export interface ClaudeSettings {
   handoff?: HandoffSettings
   /** Sessions open at once (idle, working or waiting); stopped ones don't count. 1-24. */
   maxSessions: number
+  /** Minutes between readings of the plan's usage limits (the endpoint rate-limits hard). Default 15. */
+  usageEveryMin?: number
   /** Written once the limit has a setting: a stored 4 without it is the old fixed limit, not a choice. */
   limitChosen?: boolean
   /** How much a new session may do on its own (each session can be switched later). */

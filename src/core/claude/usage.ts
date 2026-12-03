@@ -60,6 +60,7 @@ export function summarise(records: Iterable<UsageRecord>, now: number): CcDayUsa
   const models = new Map<string, { replies: number; output: number; input: number }>()
   const projects = new Map<string, { replies: number; output: number; input: number }>()
   const hours = Array.from({ length: 24 }, () => 0)
+  const quarters = Array.from({ length: 96 }, () => 0)
   let replies = 0, output = 0, input = 0, cacheRead = 0
   const add = (m: Map<string, { replies: number; output: number; input: number }>, k: string, r: UsageRecord) => {
     const v = m.get(k) ?? { replies: 0, output: 0, input: 0 }
@@ -76,13 +77,15 @@ export function summarise(records: Iterable<UsageRecord>, now: number): CcDayUsa
     input += r.input
     cacheRead += r.cacheRead
     if (r.sessionId) sessions.add(r.sessionId)
-    hours[new Date(r.at).getHours()]!++
+    const d = new Date(r.at)
+    hours[d.getHours()]!++
+    quarters[d.getHours() * 4 + Math.floor(d.getMinutes() / 15)]! += r.output
     add(models, r.model, r)
     add(projects, r.project, r)
   }
   const sorted = <K extends string>(m: Map<string, { replies: number; output: number; input: number }>, key: K) =>
     [...m].map(([k, v]) => ({ [key]: k, ...v }) as { [P in K]: string } & { replies: number; output: number; input: number }).sort((a, b) => b.output - a.output)
-  return { day, replies, sessions: sessions.size, output, input, cacheRead, byModel: sorted(models, 'model'), byProject: sorted(projects, 'project'), hours }
+  return { day, replies, sessions: sessions.size, output, input, cacheRead, byModel: sorted(models, 'model'), byProject: sorted(projects, 'project'), hours, quarters }
 }
 
 /** Transcript files under `root` changed since `since` (two levels: project folders, then subagent folders). */

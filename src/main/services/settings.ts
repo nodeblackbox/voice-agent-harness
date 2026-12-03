@@ -30,7 +30,7 @@ export const DEFAULT_SETTINGS: Settings = {
   mcp: { enabled: true },
   // workspaceRoot '' = filled at construction from SettingsOptions.defaultWorkspaceRoot (the main process passes a Documents folder)
   thinking: { mode: 'auto', model: '', effort: 'high', sound: 'heartbeat' },
-  claude: { enabled: false, workspaceRoot: '', model: '', effort: 'medium', planModel: '', handoff: { enabled: true, model: '', turns: 12 }, maxSessions: 8, defaultMode: 'auto', limitChosen: true },
+  claude: { enabled: false, workspaceRoot: '', model: '', effort: 'medium', planModel: '', handoff: { enabled: true, model: '', turns: 12 }, maxSessions: 8, usageEveryMin: 15, defaultMode: 'auto', limitChosen: true },
   // roots [] and seeded false = the main process adds the first-run folders once (see seedExploreRoots)
   explore: { enabled: true, roots: [], agent: true, edit: true, terminal: true, seeded: false }
 }

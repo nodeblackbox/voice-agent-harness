@@ -9,7 +9,8 @@ import type { Settings } from '@shared/types'
 import { resolveInside } from '@core/claude/files'
 import { parseProjectFilePath } from '@shared/projects'
 import { ClaudeSessionManager } from '@core/claude/manager'
-import { realAccount, realHistory, realPlanUsage, realSdk } from '@core/claude/sdk'
+import { realAccount, realHistory, realPlanRaw, realSdk } from '@core/claude/sdk'
+import { DEFAULT_EVERY_MIN, HttpError, PlanTracker, USAGE_URL, parseUsage, type PlanState } from '@core/claude/planUsage'
 import { dailyUsage } from '@core/claude/usage'
 import { homedir } from 'node:os'
 import { parseEvents, serializeEvents } from '@core/claude/persist'
@@ -40,11 +41,40 @@ export class ClaudeService {
   private saveTimer: ReturnType<typeof setTimeout> | null = null
   private latest: CcSession[] = []
   private who: Promise<CcAccount> | null = null
-  private usageAsk: { at: number; p: Promise<CcUsage> } | null = null
+  private today: { at: number; p: Promise<CcUsage['today']> } | null = null
+  private readonly plan: PlanTracker
+  private readonly planFile: string
 
   constructor(userData: string, private settings: () => Settings, private projectRoot?: (id: string) => string | undefined) {
     this.file = join(userData, 'claude-sessions.json')
     this.eventsFile = join(userData, 'claude-events.json')
+    this.planFile = join(userData, 'claude-usage.json')
+    this.plan = new PlanTracker(this.loadPlan(), {
+      token: () => {
+        try {
+          return (JSON.parse(readFileSync(join(homedir(), '.claude', '.credentials.json'), 'utf8')) as { claudeAiOauth?: { accessToken?: string } }).claudeAiOauth?.accessToken ?? null
+        } catch { return null }
+      },
+      fetchJson: async (token) => {
+        const r = await net.fetch(USAGE_URL, { headers: { Authorization: `Bearer ${token}`, 'anthropic-beta': 'oauth-2025-04-20', 'User-Agent': 'voice-agent-usage-monitor' } })
+        if (!r.ok) {
+          const ra = Number(r.headers.get('retry-after'))
+          throw new HttpError(r.status, Number.isFinite(ra) ? ra : undefined)
+        }
+        return r.json()
+      },
+      fallback: async () => {
+        const root = this.settings().claude.workspaceRoot
+        mkdirSync(root, { recursive: true })
+        const raw = await realPlanRaw(root)
+        return raw ? parseUsage(raw, Date.now()) : null
+      },
+      save: (s) => { try { writeFileSync(this.planFile, JSON.stringify(s)) } catch (e) { logError('claude', 'save usage history', e) } }
+    })
+    // the plan is read on its own schedule, whether or not anyone is looking; a check each minute sees if one is due
+    const tick = () => { if (this.settings().claude.enabled) void this.plan.sample(this.everyMs()).then((s) => { if (s.lastError) log('claude', `plan usage: ${s.lastError}`) }) }
+    setTimeout(tick, 20_000).unref?.()
+    setInterval(tick, 60_000).unref?.()
     const s = () => this.settings().claude
     this.manager = new ClaudeSessionManager({
       sdk: realSdk,
@@ -89,17 +119,40 @@ export class ClaudeService {
    * Today's Claude Code usage on this computer (all sessions, from their transcripts) and the plan's limit windows.
    * Kept for a minute unless asked fresh: the plan check starts a CLI process.
    */
-  usage(fresh = false): Promise<CcUsage> {
-    if (this.usageAsk && !fresh && Date.now() - this.usageAsk.at < 60_000) return this.usageAsk.p
-    const root = this.settings().claude.workspaceRoot
-    mkdirSync(root, { recursive: true })
-    const p = Promise.all([dailyUsage(join(homedir(), '.claude', 'projects')), realPlanUsage(root)]).then(([today, plan]) => {
-      if (plan.error) log('claude', `plan usage: ${plan.error}`)
-      return { today, plan: plan.plan, error: plan.error, at: Date.now() }
-    })
-    this.usageAsk = { at: Date.now(), p }
-    p.catch(() => { this.usageAsk = null })
-    return p
+  async usage(fresh = false): Promise<CcUsage> {
+    // today's tokens are local (transcripts): re-read at most every 30 s. The plan is read on its schedule; a manual
+    // refresh may read it early, but never within two minutes of the last reading or while backing off.
+    if (!this.today || fresh || Date.now() - this.today.at > 30_000) {
+      const p = dailyUsage(join(homedir(), '.claude', 'projects'))
+      this.today = { at: Date.now(), p }
+      p.catch(() => { this.today = null })
+    }
+    const every = this.everyMs()
+    const [today, s] = await Promise.all([this.today.p, this.plan.sample(every, fresh)])
+    const dayAgo = Date.now() - 24 * 3600_000
+    return {
+      limits: s.last?.limits ?? [],
+      products: s.last?.products ?? [],
+      history: s.history.filter((h) => h.at >= dayAgo),
+      checkedAt: s.last?.at,
+      nextCheckAt: Math.max(s.backoffUntil ?? 0, (s.fetchedAt ?? Date.now()) + every),
+      everyMin: every / 60_000,
+      today,
+      at: Date.now(),
+      error: s.lastError
+    }
+  }
+
+  private everyMs(): number {
+    const m = Number(this.settings().claude.usageEveryMin) || DEFAULT_EVERY_MIN
+    return Math.min(240, Math.max(5, m)) * 60_000
+  }
+
+  private loadPlan(): PlanState {
+    try {
+      const s = JSON.parse(readFileSync(this.planFile, 'utf8')) as PlanState
+      return { ...s, history: Array.isArray(s.history) ? s.history : [] }
+    } catch { return { history: [] } }
   }
 
   /** Native folder picker for "work in this folder", starting in the workspace root. */

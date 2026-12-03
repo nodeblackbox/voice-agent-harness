@@ -1,6 +1,6 @@
 /** The real Agent SDK behind the `CcSdk` seam. Everything else in core/claude is SDK-free and tested with a fake. */
 import { getSessionMessages, listSessions, query } from '@anthropic-ai/claude-agent-sdk'
-import type { CcAccount, CcPlanWindow, CcUsage } from '@shared/claude'
+import type { CcAccount } from '@shared/claude'
 import { toAccount } from './account'
 import { FENCE_TAG, type CcHistory, type CcSdk } from './types'
 
@@ -84,30 +84,23 @@ export async function realAccount(cwd: string, timeoutMs = 30_000): Promise<CcAc
   }
 }
 
-type RawWindow = { utilization?: number | null; utilization_precise?: number | null; resets_at?: string | null } | null | undefined
-const planWindow = (w: RawWindow): CcPlanWindow | undefined => {
-  const used = w?.utilization_precise ?? w?.utilization
-  return typeof used === 'number' ? { used, resetsAt: w?.resets_at ?? undefined } : undefined
-}
-
 /**
- * The plan's rate-limit windows (the CLI's /usage data), asked of an idle CLI like realAccount: nothing is used.
- * The CLI marks this call experimental, so anything unexpected is read as "not available".
+ * The plan's limits (the CLI's /usage data), asked of an idle CLI like realAccount: nothing is used. Slower than
+ * reading the endpoint directly, but the CLI refreshes an expired login on the way, so it is the fallback.
+ * The CLI marks this call experimental: anything unexpected is read as "not available" (null).
  */
-export async function realPlanUsage(cwd: string, timeoutMs = 30_000): Promise<{ plan?: CcUsage['plan']; error?: string }> {
+export async function realPlanRaw(cwd: string, timeoutMs = 30_000): Promise<unknown> {
   const idle = { async *[Symbol.asyncIterator]() { await new Promise(() => {}) } }
   const q = query({ prompt: idle as never, options: { cwd, env: sessionEnv(), settingSources: [] } })
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
     const ask = (q as unknown as { usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET?: (o: { skipBehaviors: boolean }) => Promise<unknown> }).usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET
-    if (typeof ask !== 'function') return { error: 'This Claude Code version does not report plan usage.' }
+    if (typeof ask !== 'function') return null
     const late = new Promise<never>((_, fail) => { timer = setTimeout(() => fail(new Error('Claude Code did not answer in time.')), timeoutMs) })
-    const u = (await Promise.race([ask.call(q, { skipBehaviors: true }), late])) as { rate_limits_available?: boolean; rate_limits?: Record<string, RawWindow> | null }
-    if (!u?.rate_limits_available || !u.rate_limits) return {}
-    const r = u.rate_limits
-    return { plan: { fiveHour: planWindow(r.five_hour), week: planWindow(r.seven_day), weekOpus: planWindow(r.seven_day_opus), weekSonnet: planWindow(r.seven_day_sonnet) } }
-  } catch (e) {
-    return { error: e instanceof Error ? e.message : String(e) }
+    const u = (await Promise.race([ask.call(q, { skipBehaviors: true }), late])) as { rate_limits_available?: boolean; rate_limits?: unknown }
+    return u?.rate_limits_available ? (u.rate_limits ?? null) : null
+  } catch {
+    return null
   } finally {
     clearTimeout(timer)
     q.close()

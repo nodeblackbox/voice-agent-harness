@@ -212,13 +212,50 @@ export interface CcDayUsage {
   byProject: Array<{ project: string; replies: number; output: number; input: number }>
   /** Replies per local hour, 0-23. */
   hours: number[]
+  /** Tokens written per 15 minutes of the local day (96 slots). */
+  quarters: number[]
+}
+
+/** One plan limit as the usage endpoint reports it. */
+export interface CcLimit {
+  /** 'session' (5-hour), 'weekly', or 'weekly:<model>' such as 'weekly:fable'. */
+  key: string
+  label: string
+  /** Percent of the limit used, 0-100. */
+  used: number
+  resetsAt?: string
+  /** The limit that would stop you first right now. */
+  binding?: boolean
+  severity?: string
+}
+
+export interface CcProductShare {
+  name: string
+  /** Share of this week's use. */
+  percent: number
+}
+
+/** One reading of every limit, for the history. */
+export interface CcPlanSample {
+  at: number
+  used: Record<string, number>
+  resets: Record<string, string>
 }
 
 export interface CcUsage {
-  /** Plan windows (subscription only); absent with an API key or when the CLI could not say. */
-  plan?: { fiveHour?: CcPlanWindow; week?: CcPlanWindow; weekOpus?: CcPlanWindow; weekSonnet?: CcPlanWindow }
+  /** The plan's limits at the last reading (subscription only); empty with an API key or before the first reading. */
+  limits: CcLimit[]
+  /** This week's use by product (Claude Code, chats, ...). */
+  products: CcProductShare[]
+  /** Readings over the last day, oldest first. */
+  history: CcPlanSample[]
+  /** When the plan was last read, and when it will be read next (ms). */
+  checkedAt?: number
+  nextCheckAt?: number
+  /** Minutes between plan readings. */
+  everyMin: number
   today: CcDayUsage
-  /** When this was read (ms). */
+  /** When this answer was put together (ms). */
   at: number
   error?: string
 }

@@ -17,3 +17,13 @@ describe('usage formatting', () => {
     expect(resetsIn(undefined, now)).toBe('')
   })
 })
+
+describe('plan reading age', () => {
+  it('says how long ago the plan was read', async () => {
+    const { ago } = await import('./Usage')
+    expect(ago(undefined)).toBe('never')
+    expect(ago(1000, 1000 + 20_000)).toBe('just now')
+    expect(ago(0, 7 * 60_000)).toBe('7 min ago')
+    expect(ago(0, 75 * 60_000)).toBe('1 h 15 min ago')
+  })
+})
