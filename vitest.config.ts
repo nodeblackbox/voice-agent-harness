@@ -22,7 +22,8 @@ export default defineConfig({
         test: {
           name: 'web',
           environment: 'jsdom',
-          include: ['src/renderer/**/*.test.{ts,tsx}']
+          include: ['src/renderer/**/*.test.{ts,tsx}'],
+          setupFiles: ['src/renderer/src/jsdom-setup.ts']
         },
         resolve: { alias }
       }
@@ -30,7 +31,7 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       include: ['src/core/**', 'src/renderer/src/**', 'src/main/services/**'],
-      exclude: ['**/*.test.*', 'src/renderer/src/main.tsx']
+      exclude: ['**/*.test.*', 'src/renderer/src/main.tsx', 'src/renderer/src/jsdom-setup.ts']
     }
   }
 })

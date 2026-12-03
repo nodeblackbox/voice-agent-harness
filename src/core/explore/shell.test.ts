@@ -36,7 +36,7 @@ const refusal = async (cmd: string, cwd = root): Promise<string> => {
 const survivors = (): string[] => fs.readdirSync(root).sort()
 
 beforeAll(() => {
-  tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'va-shell-')))
+  tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'va-shell-')))
   root = path.join(tmp, 'allowed')
   outside = path.join(tmp, 'private')
   write('allowed/notes.txt', 'alpha\nbeta lemon\ngamma\ndelta lemon\n')

@@ -47,7 +47,7 @@ let perms = { edit: true, terminal: true }
 let mod: ExplorerModule
 
 beforeAll(() => {
-  tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'va-explorer-')))
+  tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'va-explorer-')))
   root = path.join(tmp, 'drive')
   lemon = path.join(root, 'Projects', 'Lemon-AI')
   fs.mkdirSync(path.join(lemon, 'src'), { recursive: true })

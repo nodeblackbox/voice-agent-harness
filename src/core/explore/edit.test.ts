@@ -24,7 +24,7 @@ const refusedWith = (r: EditResult, text: string): void => {
 }
 
 beforeAll(() => {
-  tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'va-edit-')))
+  tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'va-edit-')))
   root = path.join(tmp, 'allowed')
   outside = path.join(tmp, 'private')
   backupDir = path.join(tmp, 'backups')

@@ -17,7 +17,7 @@ const write = (rel: string, text: string | Buffer): void => {
 }
 
 beforeAll(() => {
-  tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'va-explore-')))
+  tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'va-explore-')))
   root = path.join(tmp, 'allowed')
   other = path.join(tmp, 'projects')
   outside = path.join(tmp, 'private')

@@ -30,7 +30,7 @@ let allowed: string
 
 beforeEach(() => {
   turns.length = 0
-  dir = realpathSync(mkdtempSync(join(tmpdir(), 'va-agent-explore-')))
+  dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'va-agent-explore-')))
   store = new MemoryStore(join(dir, 'm.sqlite'))
   allowed = join(dir, 'allowed')
   mkdirSync(join(allowed, 'Lemon-AI'), { recursive: true })
