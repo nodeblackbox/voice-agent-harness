@@ -259,6 +259,10 @@ this is the "why" and the bar each part has to meet.
   until they are answered, sent or dismissed, there or by voice ("what's waiting for me", "yes, go
   ahead"). The owner chooses how far it goes by itself: Off, Report (check and report, send nothing), or
   Carry on (the default).
+- **A session knows which project it is in.** A task sent to a session that works in a project's folder (or
+  is linked to the project) carries that project's one-line description and its notes under the brief, so
+  standing context (how to run it, what never to touch) is not repeated by voice each time. Short on
+  purpose: about 1,500 characters of notes at most.
 - The owner does not want to crack the whip: "then do it, then do it" is the failure this exists to end.
 
 ## Linear board

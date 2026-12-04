@@ -38,6 +38,7 @@ import { tidyTools } from './tools/tidy'
 import type { BoardKeeper } from './linear/tidy'
 import { waitingBlock, type FollowThrough } from './claude/followup'
 import { DEFAULT_FOLLOW } from '@shared/followup'
+import { formatNotes } from '@shared/projects'
 import type { ClaudeSessionManager } from './claude/manager'
 import { writeHandoff } from './claude/handoff'
 import type { CcSession } from '@shared/claude'
@@ -1777,6 +1778,14 @@ export class Agent {
     return app ? `this app itself (your own source code), in the folder ${app}` : 'none'
   }
 
+  /** The project a session works in (its folder, a sub-folder of it, or linked to it by hand), with its notes. */
+  private projectOf(cs: CcSession): { name: string; description?: string; notes?: string } | undefined {
+    const norm = (p: string): string => p.replaceAll('\\', '/').replace(/[/]+$/, '').toLowerCase()
+    const at = norm(cs.workspace)
+    const p = this.deps.store.projects().find((x) => x.sessionIds?.includes(cs.id) || (!!x.path && (at === norm(x.path) || at.startsWith(`${norm(x.path)}/`))))
+    return p ? { name: p.name, description: p.description, notes: formatNotes(this.deps.store.notes(p.id)) } : undefined
+  }
+
   /**
    * The full brief for a Claude Code session: the voice model's task plus the recent conversation, rewritten by the
    * handoff model (Settings, else this turn's model). Falls back to the task as it was on any failure.
@@ -1792,7 +1801,7 @@ export class Agent {
     let inputTokens = 0
     let outputTokens = 0
     const r = await writeHandoff(
-      { task, turns, project: this.projectName(s), session: { name: cs.name, workspace: cs.workspace, external: cs.external, folders: cs.folders, isNew, lastSummary: cs.lastSummary } },
+      { task, turns, project: this.projectName(s), sessionProject: this.projectOf(cs), session: { name: cs.name, workspace: cs.workspace, external: cs.external, folders: cs.folders, isNew, lastSummary: cs.lastSummary } },
       async (system, prompt) => {
         const out = await generateText({ model: this.factory.create(model).model, system, prompt, maxOutputTokens: HANDOFF_MAX_TOKENS, temperature: 0.2, abortSignal: AbortSignal.timeout(45_000) })
         inputTokens = out.usage.inputTokens ?? 0

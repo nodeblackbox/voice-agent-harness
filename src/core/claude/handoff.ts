@@ -18,6 +18,8 @@ export interface HandoffInput {
   turns: HandoffTurn[]
   /** The user's active project, if any. */
   project?: string
+  /** The project this session works in (its folder, or linked to it), with what the user keeps about it. */
+  sessionProject?: { name: string; description?: string; notes?: string }
 }
 
 /**
@@ -30,6 +32,8 @@ const TOTAL_CHARS = 20_000
 /** The user's own words appended to every brief: how many of their latest messages, and how much text in all. */
 const OWN_WORDS_TURNS = 3
 const OWN_WORDS_CHARS = 8_000
+/** How much of a project's notes goes under a brief. */
+const PROJECT_NOTES_CHARS = 1_500
 /** A brief shorter than this fraction of the task was probably cut off or refused: send the task instead. */
 const MIN_RATIO = 0.6
 
@@ -67,7 +71,8 @@ export function handoffPrompt(x: HandoffInput): string {
     `Session "${x.session.name}" (${x.session.isNew ? 'new, has no history yet' : 'already has its own conversation history'}), working in ${x.session.workspace}${x.session.external ? " (the user's real project folder)" : ''}.`,
     x.session.folders?.length ? `It may also work in: ${x.session.folders.join(', ')}.` : '',
     !x.session.isNew && x.session.lastSummary ? `Its last reply, in short: ${x.session.lastSummary.slice(0, 400)}` : '',
-    x.project ? `The user's active project: ${x.project}.` : ''
+    x.project ? `The user's active project: ${x.project}.` : '',
+    x.sessionProject ? `This session belongs to the project "${x.sessionProject.name}"${x.sessionProject.description ? `: ${x.sessionProject.description}` : ''}. Its notes are added under your brief, so do not copy them.` : ''
   ].filter(Boolean)
   const lines: string[] = []
   let total = 0
@@ -120,10 +125,26 @@ export function ownWords(turns: HandoffTurn[]): string {
   ].join('\n\n')
 }
 
-/** `brief` with the user's own words under it. */
-function withOwnWords(brief: string, turns: HandoffTurn[]): string {
-  const words = ownWords(turns)
-  return words ? `${brief.trim()}\n\n---\n\n${words}` : brief
+/**
+ * What the user keeps about the session's project (its one-line description and its notes), as a block under a
+ * brief: the standing context a session would otherwise have to be told again each time. Empty when there is none.
+ */
+export function projectCard(p: HandoffInput['sessionProject']): string {
+  if (!p) return ''
+  const notes = (p.notes ?? '').trim()
+  if (!p.description?.trim() && !notes) return ''
+  return [
+    `## About this project (${p.name})`,
+    'Kept by the user with the project: standing context, not part of this task.',
+    p.description?.trim() ?? '',
+    notes.length > PROJECT_NOTES_CHARS ? `${notes.slice(0, PROJECT_NOTES_CHARS)}…` : notes
+  ].filter(Boolean).join('\n\n')
+}
+
+/** `brief` with the project's card and the user's own words under it. */
+function withOwnWords(brief: string, turns: HandoffTurn[], project?: HandoffInput['sessionProject']): string {
+  const extra = [projectCard(project), ownWords(turns)].filter(Boolean)
+  return extra.length ? [brief.trim(), ...extra].join('\n\n---\n\n') : brief
 }
 
 /**
@@ -135,9 +156,9 @@ export async function writeHandoff(x: HandoffInput, generate: (system: string, p
   if (!task || !x.turns.some((t) => t.role === 'user' && t.text.trim())) return { text: task, rewritten: false }
   try {
     const out = (await generate(HANDOFF_SYSTEM, handoffPrompt(x))).trim()
-    if (out.length < Math.min(task.length * MIN_RATIO, 200)) return { text: withOwnWords(task, x.turns), rewritten: false, error: 'brief came back too short' }
-    return { text: withOwnWords(out, x.turns), rewritten: true }
+    if (out.length < Math.min(task.length * MIN_RATIO, 200)) return { text: withOwnWords(task, x.turns, x.sessionProject), rewritten: false, error: 'brief came back too short' }
+    return { text: withOwnWords(out, x.turns, x.sessionProject), rewritten: true }
   } catch (e) {
-    return { text: withOwnWords(task, x.turns), rewritten: false, error: e instanceof Error ? e.message : String(e) }
+    return { text: withOwnWords(task, x.turns, x.sessionProject), rewritten: false, error: e instanceof Error ? e.message : String(e) }
   }
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { HANDOFF_SYSTEM, handoffPrompt, ownWords, writeHandoff, type HandoffInput } from './handoff'
+import { HANDOFF_SYSTEM, handoffPrompt, ownWords, projectCard, writeHandoff, type HandoffInput } from './handoff'
 
 const base = (over: Partial<HandoffInput> = {}): HandoffInput => ({
   task: 'Write a script that makes three loopable thinking sounds as WAV files.',
@@ -78,5 +78,33 @@ describe('writeHandoff', () => {
     expect(w).toContain('part 3')
     expect(w).not.toContain('part 1 ')
     expect(ownWords([{ role: 'assistant', text: 'hello' }])).toBe('')
+  })
+})
+
+describe('project card', () => {
+  const turns = [{ role: 'user' as const, text: 'change the board so cards can be dragged' }]
+  const session = { name: 'voice agent', workspace: 'C:/work/voice-agent', isNew: true }
+  const sessionProject = { name: 'Voice Agent', description: 'Electron voice harness for Claude Code sessions.', notes: '- Run it with pnpm dev\n- Never start a second instance' }
+
+  it("a session working in a project gets that project's description and notes under its brief", async () => {
+    const r = await writeHandoff({ task: 'make cards draggable', session, turns, sessionProject }, async () => '## Task\nMake the board cards draggable between columns, and keep the order they are dropped in.')
+    expect(r.text).toContain('## About this project (Voice Agent)')
+    expect(r.text).toContain('Electron voice harness for Claude Code sessions.')
+    expect(r.text).toContain('- Never start a second instance')
+    // the project comes before the user's own words, which stay last
+    expect(r.text.indexOf('## About this project')).toBeLessThan(r.text.indexOf("## The user's own words"))
+  })
+
+  it('the writer is told the session belongs to it, and the card survives a failed writer', async () => {
+    let seen = ''
+    const r = await writeHandoff({ task: 'make cards draggable', session, turns, sessionProject }, async (_s, prompt) => { seen = prompt; throw new Error('down') })
+    expect(seen).toContain('This session belongs to the project "Voice Agent": Electron voice harness')
+    expect(r.text).toContain('- Run it with pnpm dev')
+  })
+
+  it('long notes are cut, and a project with nothing kept adds nothing', () => {
+    expect(projectCard({ name: 'X', notes: 'n'.repeat(4000) }).length).toBeLessThan(1700)
+    expect(projectCard({ name: 'X' })).toBe('')
+    expect(projectCard(undefined)).toBe('')
   })
 })
