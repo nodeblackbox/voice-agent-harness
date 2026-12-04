@@ -31,6 +31,8 @@ export interface RunnerDeps {
   /** A longer (or shorter) allowance for one tool, e.g. the explorer, which works on a goal for many seconds. */
   toolStallMsFor?(toolName: string): number | undefined
   onDelta(text: string): void
+  /** The model's thinking, as the provider summarises it (Claude: `display: summarized`). Shown, never spoken. */
+  onThinking?(text: string): void
   onToolStart(id: string, name: string, input: unknown): void
   onToolEnd(id: string, name: string, ok: boolean, output: unknown, error?: string): void
   onCue(on: boolean): void
@@ -121,6 +123,17 @@ function missReason(e: unknown, info: ModelInfo): string {
   if (s && s >= 500) return `isn't responding (${describe(e)})`
   return `failed (${describe(e)})`
 }
+
+/**
+ * What the model is told when its reply hit the output cap while it was still writing a tool's input: the AI SDK
+ * drops that call without a word (and the loop stops), so the runner asks once more for just the missing call.
+ */
+export function cutNote(cut: string[], ran: string[]): string {
+  const calls = cut.length > 1 ? 'those calls' : 'that call'
+  return `[The app: your reply reached its length limit while you were writing the input for ${cut.join(' and ')}, so ${calls} never ran.${ran.length ? ` ${ran.join(' and ')} did run.` : ''} Make ${cut.length > 1 ? 'the missing calls' : 'the missing call'} now with a shorter input, then finish in one short sentence. Do not repeat anything you already said.]`
+}
+/** Spoken when even the second try ran out of room, so a task that was not sent is never passed over in silence. */
+export const CUT_PHRASE = "I ran out of room before I could send that, so it hasn't gone. Ask me again and I'll keep it shorter."
 
 /** Waits shorter than this are worth sitting through (the turn is still young); longer ones skip to the next model. */
 const MAX_RATE_WAIT_MS = 2500
@@ -275,11 +288,12 @@ export class TurnRunner {
     const openaiEffort = this.deps.brain.openaiReasoningEffort
     if (info.provider === 'openai' && info.reasoning && openaiEffort && openaiEffort !== 'default') return { openai: { reasoningEffort: openaiEffort } }
     const claudeEffort = this.deps.brain.claudeEffort
-    if (info.provider === 'anthropic' && info.effort && claudeEffort !== 'default') return { anthropic: { effort: claudeEffort } }
+    // the Claude 5 family thinks on every turn and returns that thinking empty unless a summary is asked for
+    if (info.provider === 'anthropic' && info.effort) return { anthropic: { thinking: { type: 'adaptive', display: 'summarized' }, ...(claudeEffort !== 'default' ? { effort: claudeEffort } : {}) } }
     return undefined
   }
 
-  private async attempt(info: ModelInfo, outer: AbortSignal): Promise<RunnerResult> {
+  private async attempt(info: ModelInfo, outer: AbortSignal, resume?: { messages: ModelMessage[] }): Promise<RunnerResult> {
     const { model, key } = this.deps.factory.create(info)
     const inner = new AbortController()
     const signal = AbortSignal.any([outer, inner.signal])
@@ -329,6 +343,11 @@ export class TurnRunner {
     // text before and after a tool call arrive as separate steps: "…as a priority?" + "Echo issue saved" needs a space
     let afterTool = false
     let lastFinish: string | undefined
+    // tool inputs being written (id -> tool), and calls that ran but whose result has not come back
+    const writing = new Map<string, string>()
+    const unanswered = new Map<string, string>()
+    let cut: string[] = []
+    let ranUnanswered: string[] = []
     let noteBuf = ''
     const textBefore = this.text
     const fallbackUsed = info.id !== this.deps.model.id
@@ -338,13 +357,14 @@ export class TurnRunner {
       const result = streamText({
         model: model as LanguageModel,
         system: this.systemFor(),
-        messages: this.deps.messages,
+        messages: resume?.messages ?? this.deps.messages,
         tools: this.deps.tools,
         stopWhen: stepCountIs(this.deps.maxSteps),
         abortSignal: signal,
         maxRetries: 0,
         temperature: noTemperature(info) ? undefined : this.deps.brain.temperature,
-        maxOutputTokens: this.deps.brain.maxTokens,
+        // the cap is for what gets spoken; thinking and tool inputs get headroom on top (twice that after a cut)
+        maxOutputTokens: this.deps.brain.maxTokens + (this.deps.brain.reserveTokens ?? 0) * (resume ? 2 : 1),
         providerOptions: this.providerOptions(info)
       })
 
@@ -354,6 +374,12 @@ export class TurnRunner {
         if (!firstToken && (part.type === 'start-step' || part.type === 'reasoning-start')) arm(this.deps.firstTokenTimeoutMs + this.deps.stallTimeoutMs, 'no response from the model')
         else if (part.type === 'reasoning-delta' || part.type === 'tool-input-start' || part.type === 'tool-input-delta') arm(this.deps.stallTimeoutMs, 'the model stopped mid-answer')
         switch (part.type) {
+          case 'reasoning-delta':
+            if (part.text) this.deps.onThinking?.(part.text)
+            break
+          case 'tool-input-start':
+            writing.set(part.id, part.toolName)
+            break
           case 'text-delta': {
             if (!firstToken) {
               firstToken = true
@@ -400,6 +426,8 @@ export class TurnRunner {
           case 'tool-call': {
             toolsInFlight++
             toolCalls++
+            writing.delete(part.toolCallId)
+            unanswered.set(part.toolCallId, part.toolName)
             this.deps.onToolStart(part.toolCallId, part.toolName, part.input)
             if (this.deps.fillerEnabled) {
               const now = performance.now()
@@ -420,6 +448,7 @@ export class TurnRunner {
           case 'tool-result': {
             afterTool = true
             toolsInFlight = Math.max(0, toolsInFlight - 1)
+            unanswered.delete(part.toolCallId)
             this.deps.onToolEnd(part.toolCallId, part.toolName, true, part.output)
             if (toolsInFlight === 0) {
               this.deps.onCue(false)
@@ -431,6 +460,7 @@ export class TurnRunner {
           case 'tool-error': {
             afterTool = true
             toolsInFlight = Math.max(0, toolsInFlight - 1)
+            unanswered.delete(part.toolCallId)
             this.deps.onToolEnd(part.toolCallId, part.toolName, false, undefined, describe(part.error))
             if (toolsInFlight === 0) {
               this.deps.onCue(false)
@@ -475,6 +505,19 @@ export class TurnRunner {
               costUsd: cost,
               finish: part.finishReason
             })
+            if (part.finishReason === 'length') {
+              // the output cap: a tool input still being written is dropped by the SDK, and so are the results of
+              // the calls that did run in this step. Close those (they ran) and remember what never did.
+              cut = [...writing.values()]
+              ranUnanswered = [...unanswered.values()]
+              for (const [id, name] of unanswered) this.deps.onToolEnd(id, name, true, { status: 'ran', note: 'It ran; its result was not read back because the reply hit its length limit.' })
+              unanswered.clear()
+              writing.clear()
+              toolsInFlight = 0
+              this.deps.onCue(false)
+              cancelContinuation()
+              this.deps.trace?.('turn.length_limit', { model: info.id, cutTools: cut, ranTools: ranUnanswered, chars: this.text.length, outputTokens: step.outputTokens, retry: !!resume })
+            }
             break
           }
           case 'error':
@@ -496,6 +539,23 @@ export class TurnRunner {
         noteBuf = ''
       }
       for (const s of chunker.flush()) this.deps.speaker.say(s)
+      if (cut.length && !outer.aborted) {
+        if (!resume) {
+          // once more, for the call that was lost: what was said so far, then the note
+          const said = this.text.slice(textBefore.length).trim()
+          const messages: ModelMessage[] = [...this.deps.messages, ...(said ? [{ role: 'assistant' as const, content: said }] : []), { role: 'user' as const, content: cutNote(cut, ranUnanswered) }]
+          if (this.text.trim() && !/\n\s*$/.test(this.text)) {
+            this.text += '\n\n'
+            this.deps.onDelta('\n\n')
+          }
+          return await this.attempt(info, outer, { messages })
+        }
+        this.deps.onNotice(`The reply ran out of room before it could call ${cut.join(' and ')}; nothing was sent.`)
+        const line = `${this.text.trim() ? '\n\n' : ''}${CUT_PHRASE}`
+        this.text += line
+        this.deps.onDelta(line)
+        this.deps.speaker.say(CUT_PHRASE)
+      }
       // nothing said and nothing done: a silent reply is a failure, not an answer (the next model gets the turn).
       // After a tool call it stays this model's turn: retrying elsewhere would run the tool twice.
       if (!this.text.trim() && toolCalls === 0 && !outer.aborted) throw new EmptyReplyError(this.metrics.outputTokens ?? 0)

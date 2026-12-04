@@ -134,6 +134,9 @@ prompt is changing between turns: compare `stableChars` across `turn.context` ro
 - `speech_start` but no `speech_end` → the turn never closed: `minSpeechMs` not reached (blip) or
   `maxSilenceMs` not reached yet. See the `checks[]` on the next `speech_end`.
 - `ear.final` with empty `text` → `turn.dropped reason=empty-transcript`; the ASR heard nothing usable.
+- A tool pill that never finished, or "I'll send it" with nothing sent → `turn.length_limit`: the reply reached
+  `maxTokens + reserveTokens` while writing a tool input (`cutTools`). The AI SDK drops that call and the results of
+  the calls before it, so the runner asks once more for the lost call; `retry: true` means the second try was cut too.
 - `turn.start` but no `turn.first_token` → the model: look for `turn.attempt_failed`, `turn.stall`
   or `turn.error`. `attempt{reason: fallback}` means the primary was down.
 

@@ -20,6 +20,7 @@ export const PRICES: Record<string, Price> = {
   'anthropic:claude-sonnet-5-5': { in: 2, out: 10, cacheRead: 0.1 },
   'anthropic:claude-sonnet-5': { in: 2, out: 10 },
   'anthropic:claude-sonnet-4-6': { in: 3, out: 15 },
+  'anthropic:claude-fable-5-2': { in: 8, out: 40, cacheRead: 0.2 },
   'anthropic:claude-opus-5-5': { in: 4, out: 20, cacheRead: 0.2 },
   'anthropic:claude-opus-5': { in: 5, out: 25 },
   'anthropic:claude-opus-4-8': { in: 5, out: 25 }

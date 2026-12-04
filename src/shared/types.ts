@@ -265,6 +265,10 @@ export interface ChatMessage {
   resumeCount?: number
   tool?: ToolActivity
   metrics?: TurnMetrics
+  /** Assistant messages: the model's thinking before and between its words, as the provider summarises it. Shown, never spoken. */
+  thinking?: string
+  /** How long it thought before its first word. */
+  thinkingMs?: number
   /** User messages: the playbooks that fired on it and shaped the reply (docs/TRIGGERS.md). */
   playbooks?: PlaybookFiring[]
   createdAt: number

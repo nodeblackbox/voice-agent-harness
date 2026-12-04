@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { HANDOFF_SYSTEM, handoffPrompt, writeHandoff, type HandoffInput } from './handoff'
+import { HANDOFF_SYSTEM, handoffPrompt, ownWords, writeHandoff, type HandoffInput } from './handoff'
 
 const base = (over: Partial<HandoffInput> = {}): HandoffInput => ({
   task: 'Write a script that makes three loopable thinking sounds as WAV files.',
@@ -38,9 +38,15 @@ describe('handoff prompt', () => {
 })
 
 describe('writeHandoff', () => {
-  it('returns the written brief', async () => {
+  it('returns the written brief with the user\'s own words under it', async () => {
     const gen = vi.fn().mockResolvedValue(LONG_BRIEF)
-    expect(await writeHandoff(base(), gen)).toEqual({ text: LONG_BRIEF, rewritten: true })
+    const r = await writeHandoff(base(), gen)
+    expect(r.rewritten).toBe(true)
+    expect(r.text.startsWith(LONG_BRIEF)).toBe(true)
+    expect(r.text).toContain("## The user's own words")
+    expect(r.text).toContain('> So maybe something like brum bum bum bum bum, a low pulse, like a heartbeat.')
+    expect(r.text).toContain('> Yeah and maybe a few versions, I want to compare them in the UI.')
+    expect(r.text).not.toContain('A low rhythmic pulse works well.')
     expect(gen).toHaveBeenCalledWith(HANDOFF_SYSTEM, expect.stringContaining('brum bum'))
   })
 
@@ -48,7 +54,29 @@ describe('writeHandoff', () => {
     const gen = vi.fn().mockResolvedValue(LONG_BRIEF)
     expect(await writeHandoff(base({ turns: [] }), gen)).toMatchObject({ rewritten: false, text: base().task })
     expect(gen).not.toHaveBeenCalled()
-    expect(await writeHandoff(base(), vi.fn().mockRejectedValue(new Error('429')))).toMatchObject({ rewritten: false, text: base().task, error: '429' })
-    expect(await writeHandoff(base(), vi.fn().mockResolvedValue('OK'))).toMatchObject({ rewritten: false, text: base().task })
+    // the writer failing must not cost the session the user's words
+    const failed = await writeHandoff(base(), vi.fn().mockRejectedValue(new Error('429')))
+    expect(failed).toMatchObject({ rewritten: false, error: '429' })
+    expect(failed.text.startsWith(base().task)).toBe(true)
+    expect(failed.text).toContain('> Yeah and maybe a few versions')
+    const short = await writeHandoff(base(), vi.fn().mockResolvedValue('OK'))
+    expect(short.rewritten).toBe(false)
+    expect(short.text.startsWith(base().task)).toBe(true)
+  })
+
+  it('gives the writer a long spoken message whole (seen 2026-12-04: an 1,800-character message lost its last line, the instruction)', () => {
+    const long = `${'I was thinking about how the replies look. '.repeat(40)}Great, so send that to the restyle session and compact it first.`
+    expect(long.length).toBeGreaterThan(1700)
+    expect(handoffPrompt(base({ turns: [{ role: 'user', text: long }] }))).toContain('compact it first.')
+    expect(ownWords([{ role: 'user', text: long }])).toContain('compact it first.')
+  })
+
+  it('keeps the newest of the user\'s words when they said a great deal', () => {
+    const turns = [1, 2, 3, 4].map((i) => ({ role: 'user' as const, text: `part ${i} ${'y'.repeat(3500)}` }))
+    const w = ownWords(turns)
+    expect(w).toContain('part 4')
+    expect(w).toContain('part 3')
+    expect(w).not.toContain('part 1 ')
+    expect(ownWords([{ role: 'assistant', text: 'hello' }])).toBe('')
   })
 })

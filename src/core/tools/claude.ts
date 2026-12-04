@@ -71,6 +71,10 @@ export interface ClaudeToolOptions {
 
 export function claudeTools(m: ClaudeSessionManager, opts: ClaudeToolOptions = {}): ToolSet {
   const find = (ref: string) => m.find(ref)
+  // with the brief writer on, the voice model only names the job: a long input here once ran the reply out of room
+  const taskHint = opts.handoff
+    ? 'In a sentence or two: what to do and what matters most. The app writes the full brief from this conversation and adds the user\'s own words.'
+    : 'Full, self-contained, written as a clear brief.'
   /** Send `task` to a session, through the brief writer when it is on. Returns whether it went through the writer. */
   const deliver = (s: CcSession, task: string, isNew: boolean, now = false): boolean => {
     if (!opts.handoff) return false
@@ -93,13 +97,13 @@ export function claudeTools(m: ClaudeSessionManager, opts: ClaudeToolOptions = {
 
     claude_start: tool({
       description:
-        'Start a NEW Claude Code session and optionally give it a first task; to start several at once ("spin up three sessions"), put one entry per session in "more" in the same call instead of calling this again. By default each gets a fresh sandbox folder of its own. Use "folder" when the user says where it should work: the name of an existing workspace folder (see claude_list) to continue in it, or the FULL path of one of their project folders. A project path means it works in their real files (fenced to that folder), so say that and get a clear yes first. Pick short, spoken-friendly names (e.g. "landing page"). Set mode only when the user asks for one (e.g. "plan it first" = plan); otherwise leave it empty for the default. Set model only when the user names one (e.g. "haiku" for a cheap standing helper). Set brief for a session that should keep standing instructions: the text is saved as BRIEF.md in its folder (not in a project folder) and read again on every run. Set auto_compact for a long-lived session so it compacts its own conversation before the context gets large.',
+        'Start a NEW Claude Code session and optionally give it a first task; to start several at once ("spin up three sessions"), put one entry per session in "more" in the same call instead of calling this again. By default each gets a fresh sandbox folder of its own. Use "folder" when the user says where it should work: the name of an existing workspace folder (see claude_list) to continue in it, or the FULL path of one of their project folders. A project path means it works in their real files (fenced to that folder), so say that and get a clear yes first. Pick short, spoken-friendly names (e.g. "landing page"). Set mode only when the user asks for one (e.g. "plan it first" = plan); otherwise leave it empty for the default. Set model only when the user names one (e.g. "fable" for the hardest design or diagnosis work, "haiku" for a cheap standing helper). Set brief for a session that should keep standing instructions: the text is saved as BRIEF.md in its folder (not in a project folder) and read again on every run. Set auto_compact for a long-lived session so it compacts its own conversation before the context gets large.',
       inputSchema: z.object({
         name: z.string().min(1).describe('Short session name'),
-        task: z.string().default('').describe('The first instruction for Claude Code. Full, self-contained, written as a clear brief.'),
+        task: z.string().default('').describe(`The first instruction for Claude Code. ${taskHint}`),
         folder: z.string().default('').describe('Optional: an existing workspace folder name, or a full project path. Empty = a new sandbox folder.'),
         mode: z.union([modeEnum, z.literal('')]).default('').describe('Optional: plan | ask | auto | bypass, for every session started in this call. Empty = the default mode.'),
-        model: z.string().default('').describe('Optional: the Claude Code model for every session started in this call: "opus" (strongest), "sonnet", "haiku" (cheapest). Empty = the global setting.'),
+        model: z.string().default('').describe('Optional: the Claude Code model for every session started in this call: "fable" (most capable, slowest), "opus", "sonnet", "haiku" (cheapest). Empty = the global setting.'),
         also_folders: z.array(z.string()).default([]).describe('Optional: FULL paths of more existing folders it should also work in as its own (e.g. a project and its data folder). Only when the user asks for several folders.'),
         effort: z.enum(['', ...CC_EFFORTS] as [string, ...string[]]).default('').describe('Optional thinking effort: low, medium, high, xhigh, max. Only when the user asks for more or less thinking. Empty = the global setting.'),
         brief: z.string().default('').describe('Optional: standing instructions for every session started in this call, saved as BRIEF.md in its folder and appended to its system prompt on every run.'),
@@ -126,10 +130,10 @@ export function claudeTools(m: ClaudeSessionManager, opts: ClaudeToolOptions = {
 
     claude_send: tool({
       description:
-        'Give an existing session another instruction. A stopped session (e.g. after the app restarted) wakes up and picks up its conversation where it left off. If it is busy the instruction is queued behind the current work (stacked prompts). session "all" sends the same instruction to every session ("all of you, carry on"). Set mode "now" only when the user wants to stop what it is doing and switch to this instead.',
+        'Give an existing session another instruction. A stopped session (e.g. after the app restarted) wakes up and picks up its conversation where it left off. If it is busy the instruction is queued behind the current work (stacked prompts), so it can be called in the same batch as claude_compact for the same session ("compact it, then send it this"). session "all" sends the same instruction to every session ("all of you, carry on"). Set mode "now" only when the user wants to stop what it is doing and switch to this instead.',
       inputSchema: z.object({
         session: sessionRef.describe('Session name (or part of it), or "all" for every session. Leave empty when there is only one session.'),
-        prompt: z.string().min(1).describe('The instruction, self-contained'),
+        prompt: z.string().min(1).describe(`The instruction. ${taskHint}`),
         mode: z.enum(['queue', 'now']).default('queue')
       }),
       execute: async ({ session, prompt, mode }) => {
@@ -181,7 +185,7 @@ export function claudeTools(m: ClaudeSessionManager, opts: ClaudeToolOptions = {
 
     claude_mode: tool({
       description:
-        'Change a session extra folders (add_folder / remove_folder: full paths it may also work in as its own), model or thinking effort (model: "opus" strongest, "sonnet", "haiku" cheapest; "default" = the global setting; effort: low to max), and/or how much it may do on its own. plan = it only looks around and writes a plan, nothing changes until the user approves it. ask = every shell command asks first. auto = no questions for work inside its folder (going outside it, deleting or pushing still asks). bypass = no questions at all; only when the user explicitly asks for bypass / full auto / "stop asking me anything". A waiting approval or plan that the new mode would not ask about goes ahead.',
+        'Change a session extra folders (add_folder / remove_folder: full paths it may also work in as its own), model or thinking effort (model: "fable" most capable, "opus", "sonnet", "haiku" cheapest; "default" = the global setting; effort: low to max), and/or how much it may do on its own. plan = it only looks around and writes a plan, nothing changes until the user approves it. ask = every shell command asks first. auto = no questions for work inside its folder (going outside it, deleting or pushing still asks). bypass = no questions at all; only when the user explicitly asks for bypass / full auto / "stop asking me anything". A waiting approval or plan that the new mode would not ask about goes ahead.',
       inputSchema: z.object({
         session: sessionRef,
         mode: modeEnum.optional(),

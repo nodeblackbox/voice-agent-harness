@@ -5,7 +5,7 @@ import type { LanguageModelV4StreamPart } from '@ai-sdk/provider'
 import { z } from 'zod'
 import type { AudioChunk, ModelInfo } from '@shared/types'
 import { DEFAULT_TUNING } from '@shared/tuning'
-import { TurnRunner, noTemperature, type RunnerDeps } from './runner'
+import { CUT_PHRASE, TurnRunner, noTemperature, type RunnerDeps } from './runner'
 import { Speaker } from '../speech/speaker'
 import { CONTINUATION, STEP_LIMIT_PHRASE } from '../speech/fillers'
 import type { ModelFactory } from '../providers/factory'
@@ -461,10 +461,83 @@ describe('TurnRunner', () => {
   it('asks the newer Claude models for low effort, and leaves models without effort alone', async () => {
     const sonnet = mockModel([textStream(['Quick.'])])
     await harness({ 'anthropic:claude-sonnet-5': sonnet }, { model: info('anthropic:claude-sonnet-5') }).run()
-    expect(sonnet.doStreamCalls[0]!.providerOptions).toEqual({ anthropic: { effort: 'low' } })
+    expect(sonnet.doStreamCalls[0]!.providerOptions).toEqual({ anthropic: { thinking: { type: 'adaptive', display: 'summarized' }, effort: 'low' } })
     const haiku = mockModel([textStream(['Quick.'])])
     await harness({ 'anthropic:claude-haiku-4-5': haiku }).run()
     expect(haiku.doStreamCalls[0]!.providerOptions?.anthropic).toBeUndefined()
+  })
+
+  it('passes the thinking on as it arrives, and never speaks it', async () => {
+    const model = mockModel([[
+      { type: 'stream-start', warnings: [] },
+      { type: 'reasoning-start', id: 'r' },
+      { type: 'reasoning-delta', id: 'r', delta: 'Two asks here: ' },
+      { type: 'reasoning-delta', id: 'r', delta: 'a commit and a design job.' },
+      { type: 'reasoning-end', id: 'r' },
+      ...textStream(['On it.']).slice(1)
+    ]])
+    const onThinking = vi.fn()
+    const h = harness({ 'anthropic:claude-haiku-4-5': model }, { onThinking })
+    const r = await h.run()
+    expect(onThinking.mock.calls.map((c) => c[0]).join('')).toBe('Two asks here: a commit and a design job.')
+    expect(r.text).toBe('On it.')
+    expect(h.chunks.filter((c) => c.text).map((c) => c.text)).toEqual(['On it.'])
+  })
+
+  it('leaves room for thinking and tool inputs on top of the spoken cap', async () => {
+    const model = mockModel([textStream(['Hi.'])])
+    await harness({ 'anthropic:claude-haiku-4-5': model }, { brain: { ...DEFAULT_TUNING.brain, maxTokens: 1000, reserveTokens: 3000 } }).run()
+    expect(model.doStreamCalls[0]!.maxOutputTokens).toBe(4000)
+  })
+
+  describe('a reply cut at the output cap while writing a tool input', () => {
+    const tools = {
+      compact: tool({ inputSchema: z.object({}), execute: async () => ({ status: 'compacting' }) }),
+      send: tool({ inputSchema: z.object({ prompt: z.string() }), execute: async ({ prompt }) => ({ status: 'sent', prompt }) })
+    }
+    // seen 2026-12-04: "compacting it, then sending the brief" - the brief was cut at 1000 tokens and never sent
+    const cutStream: LanguageModelV4StreamPart[] = [
+      ...textStream(["I'm compacting it first, then sending the brief."]).slice(0, -1),
+      { type: 'tool-call', toolCallId: 'c1', toolName: 'compact', input: '{}' },
+      { type: 'tool-input-start', id: 'c2', toolName: 'send' },
+      { type: 'tool-input-delta', id: 'c2', delta: '{"prompt":"Redesign the reply layout so that' },
+      { type: 'finish', finishReason: { unified: 'length', raw: 'max_tokens' }, usage: usage(30, 1000) }
+    ]
+    const sendCall: LanguageModelV4StreamPart[] = [
+      { type: 'stream-start', warnings: [] },
+      { type: 'tool-call', toolCallId: 'c3', toolName: 'send', input: JSON.stringify({ prompt: 'Redesign the reply layout.' }) },
+      { type: 'finish', finishReason: { unified: 'tool-calls', raw: 'tool_use' }, usage: usage(40, 30) }
+    ]
+
+    it('asks once more for the lost call, and closes the call that did run', async () => {
+      const model = mockModel([cutStream, sendCall, textStream(['Sent.'])])
+      const h = harness({ 'anthropic:claude-haiku-4-5': model }, { tools, fillerEnabled: false })
+      const r = await h.run()
+      const starts = (h.deps.onToolStart as ReturnType<typeof vi.fn>).mock.calls.map((c) => c[1])
+      const ends = (h.deps.onToolEnd as ReturnType<typeof vi.fn>).mock.calls.map((c) => [c[1], c[2]])
+      expect(starts).toEqual(['compact', 'send'])
+      expect(ends).toEqual([['compact', true], ['send', true]])
+      // the second request carries what was said and the note, with twice the headroom
+      const again = model.doStreamCalls[1]!
+      const last = again.prompt.at(-1)!
+      expect(JSON.stringify(last)).toContain('never ran')
+      expect(JSON.stringify(last)).toContain('compact did run')
+      expect(JSON.stringify(again.prompt.at(-2))).toContain('compacting it first')
+      expect(again.maxOutputTokens).toBe(DEFAULT_TUNING.brain.maxTokens + 2 * DEFAULT_TUNING.brain.reserveTokens)
+      expect(r.text).toBe("I'm compacting it first, then sending the brief.\n\nSent.")
+      expect((h.deps.trace as ReturnType<typeof vi.fn>).mock.calls.some((c) => c[0] === 'turn.length_limit' && c[1].cutTools[0] === 'send')).toBe(true)
+      expect(h.deps.onNotice).not.toHaveBeenCalled()
+    })
+
+    it('says so when the second try is cut too', async () => {
+      const model = mockModel([cutStream, cutStream.filter((p) => p.type !== 'tool-call')])
+      const h = harness({ 'anthropic:claude-haiku-4-5': model }, { tools, fillerEnabled: false })
+      const r = await h.run()
+      expect(model.doStreamCalls).toHaveLength(2)
+      expect(r.text.endsWith(CUT_PHRASE)).toBe(true)
+      expect(h.chunks.some((c) => c.text === CUT_PHRASE.split('. ')[0] + '.' || (c.text ?? '').startsWith('I ran out of room'))).toBe(true)
+      expect(h.deps.onNotice).toHaveBeenCalledWith(expect.stringContaining('nothing was sent'))
+    })
   })
 })
 

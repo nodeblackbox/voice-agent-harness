@@ -32,6 +32,8 @@ suite('console rows', () => {
   it('model failures and fallbacks are problems', () => {
     expect(describe(ev('turn.attempt_failed', { model: 'anthropic:claude-haiku-5-5', error: '404: Workspace not found' }))).toMatchObject({ tone: 'bad', title: 'claude-haiku-5-5 failed: 404: Workspace not found' })
     expect(describe(ev('turn.attempt', { reason: 'fallback', model: 'openai:gpt-5-mini' })).tone).toBe('warn')
+    expect(describe(ev('turn.length_limit', { cutTools: ['claude_send'], ranTools: ['claude_compact'], retry: false }))).toMatchObject({ title: 'Reply hit its length limit while writing claude_send', detail: 'asking again for the lost call', tone: 'warn' })
+    expect(describe(ev('turn.length_limit', { cutTools: ['claude_send'], retry: true })).tone).toBe('bad')
   })
 
   it('chatty events are marked noisy so they hide by default', () => {

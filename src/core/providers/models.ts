@@ -24,6 +24,7 @@ export const MODELS: ModelInfo[] = [
   m('anthropic', 'claude-sonnet-5-5', 'Claude Sonnet 5.5', { effort: true, note: 'Newest Sonnet: smarter, slower.' }),
   m('anthropic', 'claude-opus-5', 'Claude Opus 5', { effort: true, note: 'Best reasoning, slowest.' }),
   m('anthropic', 'claude-opus-5-5', 'Claude Opus 5.5', { effort: true, note: 'Newest Opus: best reasoning, slowest.' }),
+  m('anthropic', 'claude-fable-5-2', 'Claude Fable 5.2', { effort: true, note: 'Most capable: design and diagnosis. Slowest and priciest; always thinks.' }),
   m('openai', 'gpt-5-mini', 'GPT-5 mini', { fast: true, reasoning: true, note: 'Fast and cheap; thinks before answering (effort in Tuning).' }),
   m('openai', 'gpt-5', 'GPT-5', { reasoning: true, note: 'Smarter, slower; thinks before answering.' }),
   m('openai', 'gpt-4.1-mini', 'GPT-4.1 mini', { fast: true }),

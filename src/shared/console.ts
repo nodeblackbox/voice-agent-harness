@@ -183,6 +183,12 @@ export function describe(e: ConsoleEntry): ConsoleRow {
       return row(`Notice: ${str(d.text)}`, '', 'warn')
     case 'turn.stall':
       return row(`Model stalled: ${str(d.reason)}`, model(d.model), 'bad')
+    case 'turn.length_limit': {
+      const cut = Array.isArray(d.cutTools) ? (d.cutTools as unknown[]).map(String) : []
+      return cut.length
+        ? row(`Reply hit its length limit while writing ${cut.join(', ')}`, d.retry ? 'second try cut too: nothing was sent' : 'asking again for the lost call', d.retry ? 'bad' : 'warn')
+        : row('Reply hit its length limit', `${str(d.outputTokens)} tokens`, 'warn')
+    }
     case 'turn.step_limit':
       return row('Tool round limit reached', `${str(d.steps)} of ${str(d.maxSteps)}`, 'warn')
     case 'turn.cancel': {

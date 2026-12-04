@@ -944,6 +944,7 @@ export class Agent {
       voiceLine: this.voiceLine(settings),
       diagramsBlock: this.deps.diagrams ? diagramContextBlock(this.deps.diagrams.library, this.sessionId) : undefined,
       playbookBlock: playbooks.block,
+      handoffOn: this.claudeOn(settings) && { ...DEFAULT_HANDOFF, ...(settings.claude.handoff ?? {}) }.enabled,
       models: {
         chat: chatModelLabel(settings.modelId, model, resolved, fallbacks[0]),
         stt: `${settings.stt.model}, running locally on this computer`,
@@ -1008,6 +1009,7 @@ export class Agent {
     this.upsert(assistant)
 
     const toolMessages = new Map<string, ChatMessage>()
+    let thinkingBreak = false
     const runner = new TurnRunner({
       factory: this.factory,
       model,
@@ -1030,11 +1032,20 @@ export class Agent {
       onDelta: (delta) => {
         // a reply that will not be spoken: its first words end the wait
         if (thought.think && !speakThisTurn && !assistant.text && delta.trim()) this.deps.emit({ type: 'thinking', on: false })
+        if (assistant.thinking && assistant.thinkingMs === undefined && delta.trim()) assistant.thinkingMs = Date.now() - assistant.createdAt
         assistant.text += delta
+        this.upsert(assistant)
+      },
+      onThinking: (delta) => {
+        // thinking after a tool call starts a new paragraph, like the reply does
+        const sofar = assistant.thinking ?? ''
+        assistant.thinking = sofar && thinkingBreak && !/\n\s*$/.test(sofar) ? `${sofar}\n\n${delta.replace(/^\s+/, '')}` : sofar + delta
+        thinkingBreak = false
         this.upsert(assistant)
       },
       onToolStart: (id, name, input) => {
         this.sm.tool(true)
+        thinkingBreak = true
         const m: ChatMessage = {
           id,
           turnId,
@@ -1777,7 +1788,7 @@ export class Agent {
     const r = await writeHandoff(
       { task, turns, project: this.projectName(s), session: { name: cs.name, workspace: cs.workspace, external: cs.external, folders: cs.folders, isNew, lastSummary: cs.lastSummary } },
       async (system, prompt) => {
-        const out = await generateText({ model: this.factory.create(model).model, system, prompt, maxOutputTokens: 1400, temperature: 0.2, abortSignal: AbortSignal.timeout(30_000) })
+        const out = await generateText({ model: this.factory.create(model).model, system, prompt, maxOutputTokens: HANDOFF_MAX_TOKENS, temperature: 0.2, abortSignal: AbortSignal.timeout(45_000) })
         inputTokens = out.usage.inputTokens ?? 0
         outputTokens = out.usage.outputTokens ?? 0
         return out.text
@@ -2022,6 +2033,9 @@ export class Agent {
     this.deps.emit({ type: 'toast', toast: { id: crypto.randomUUID(), kind, text } })
   }
 }
+
+/** Room for a hand-off brief (about 700 words) plus the thinking the newer Claude models do before writing it. */
+const HANDOFF_MAX_TOKENS = 4000
 
 /** Reasoning effort raised for a thinking turn, on whichever provider the turn runs. */
 function thinkingBrain(b: BrainSettings, effort: 'medium' | 'high'): BrainSettings {

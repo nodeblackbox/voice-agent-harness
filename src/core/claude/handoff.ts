@@ -20,9 +20,16 @@ export interface HandoffInput {
   project?: string
 }
 
-/** Per-turn and total caps on the conversation passed to the writer. */
+/**
+ * Per-turn and total caps on the conversation passed to the writer. The user's turns get far more room than the
+ * assistant's: a spoken request often ends with the actual instruction, and a 1,500-character clip cut that off.
+ */
 const TURN_CHARS = 1_500
-const TOTAL_CHARS = 14_000
+const USER_TURN_CHARS = 6_000
+const TOTAL_CHARS = 20_000
+/** The user's own words appended to every brief: how many of their latest messages, and how much text in all. */
+const OWN_WORDS_TURNS = 3
+const OWN_WORDS_CHARS = 8_000
 /** A brief shorter than this fraction of the task was probably cut off or refused: send the task instead. */
 const MIN_RATIO = 0.6
 
@@ -32,7 +39,7 @@ The assistant already decided what to ask Claude Code ("Task as the assistant wr
 
 The conversation is transcribed speech: expect filler, false starts and mis-heard words (e.g. "clawed code" = Claude Code). Read through them for meaning; quote the user only where their exact words matter.
 
-Write plain Markdown, no preamble, at most about 450 words, with these sections (leave out any that would be empty):
+Write plain Markdown, no preamble, as long as the work needs (a small job: a few lines; a design or a multi-part change: up to about 700 words), with these sections (leave out any that would be empty):
 
 ## Task
 One or two sentences: what to do.
@@ -50,7 +57,9 @@ Bullet points.
 Bullet points a reviewer could check.
 
 ## Unclear
-Open questions. Say to make a sensible choice and state it, or to ask with AskUserQuestion when a wrong guess would waste real work.`
+Open questions. Say to make a sensible choice and state it, or to ask with AskUserQuestion when a wrong guess would waste real work.
+
+The user's latest messages are added under your brief word for word, so do not copy them out in full; point at the parts that matter.`
 
 /** The prompt for the writer: the task, where it runs, and the recent conversation (trimmed from the oldest end). */
 export function handoffPrompt(x: HandoffInput): string {
@@ -65,7 +74,8 @@ export function handoffPrompt(x: HandoffInput): string {
   for (const t of [...x.turns].reverse()) {
     const text = t.text.replace(/\s+/g, ' ').trim()
     if (!text) continue
-    const clipped = text.length > TURN_CHARS ? `${text.slice(0, TURN_CHARS)}…` : text
+    const cap = t.role === 'user' ? USER_TURN_CHARS : TURN_CHARS
+    const clipped = text.length > cap ? `${text.slice(0, cap)}…` : text
     const line = `${t.role === 'user' ? 'User' : 'Assistant'}: ${clipped}`
     if (total + line.length > TOTAL_CHARS) break
     lines.unshift(line)
@@ -86,17 +96,48 @@ export function handoffPrompt(x: HandoffInput): string {
 }
 
 /**
+ * The user's latest messages, word for word, as a block to put under a brief: the writer (and the voice model before
+ * it) interprets, and an interpretation can be wrong, so the session always gets the source too. Empty when the
+ * user said nothing.
+ */
+export function ownWords(turns: HandoffTurn[]): string {
+  const said = turns.filter((t) => t.role === 'user' && t.text.trim()).slice(-OWN_WORDS_TURNS)
+  const kept: string[] = []
+  let total = 0
+  for (const t of [...said].reverse()) {
+    const text = t.text.replace(/\s+/g, ' ').trim()
+    const room = OWN_WORDS_CHARS - total
+    if (room < 200) break
+    const clipped = text.length > room ? `${text.slice(0, room)}…` : text
+    kept.unshift(clipped)
+    total += clipped.length
+  }
+  if (!kept.length) return ''
+  return [
+    "## The user's own words",
+    `Word for word as speech recognition heard ${kept.length > 1 ? 'their latest messages (newest last)' : 'their latest message'}: expect filler and mis-heard words. Where the brief above and these words disagree, go by the words.`,
+    ...kept.map((k) => `> ${k}`)
+  ].join('\n\n')
+}
+
+/** `brief` with the user's own words under it. */
+function withOwnWords(brief: string, turns: HandoffTurn[]): string {
+  const words = ownWords(turns)
+  return words ? `${brief.trim()}\n\n---\n\n${words}` : brief
+}
+
+/**
  * The brief to send, or the task unchanged when there is nothing to add (no conversation) or the writer fails,
- * returns nothing useful, or would lose the task.
+ * returns nothing useful, or would lose the task. Whenever the user said anything, their own words go underneath.
  */
 export async function writeHandoff(x: HandoffInput, generate: (system: string, prompt: string) => Promise<string>): Promise<{ text: string; rewritten: boolean; error?: string }> {
   const task = x.task.trim()
   if (!task || !x.turns.some((t) => t.role === 'user' && t.text.trim())) return { text: task, rewritten: false }
   try {
     const out = (await generate(HANDOFF_SYSTEM, handoffPrompt(x))).trim()
-    if (out.length < Math.min(task.length * MIN_RATIO, 200)) return { text: task, rewritten: false, error: 'brief came back too short' }
-    return { text: out, rewritten: true }
+    if (out.length < Math.min(task.length * MIN_RATIO, 200)) return { text: withOwnWords(task, x.turns), rewritten: false, error: 'brief came back too short' }
+    return { text: withOwnWords(out, x.turns), rewritten: true }
   } catch (e) {
-    return { text: task, rewritten: false, error: e instanceof Error ? e.message : String(e) }
+    return { text: withOwnWords(task, x.turns), rewritten: false, error: e instanceof Error ? e.message : String(e) }
   }
 }

@@ -169,4 +169,15 @@ describe('mergeSkills', () => {
     expect(on.stable).toContain("Sam's tasks live in Linear")
     expect(on.stable).toContain('EVI twelve')
   })
+
+  it('tells the voice model to act on every part of a message, and to keep tasks short when the app writes the brief', () => {
+    const self = composeSystemParts(style('balanced'), { ...ctx, claudeBlock: '- vidgen [idle]' }).stable
+    expect(self).toContain('Deal with every part in the same reply')
+    expect(self).toContain('call both together and the second waits its turn')
+    expect(self).toContain('complete, self-contained instruction')
+    const handed = composeSystemParts(style('balanced'), { ...ctx, claudeBlock: '- vidgen [idle]', handoffOn: true }).stable
+    expect(handed).toContain("puts Sam's own words under it")
+    expect(handed).not.toContain('complete, self-contained instruction')
+    expect(handed).not.toContain('{brief_rule}')
+  })
 })

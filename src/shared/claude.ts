@@ -17,7 +17,8 @@ export const DEFAULT_CC_EFFORT: CcEffort = 'medium'
 
 /** Models offered in pickers. Any other alias or full model id still works where a model is typed. */
 export const CC_MODELS: Array<{ id: string; label: string; blurb: string }> = [
-  { id: 'opus', label: 'Opus', blurb: 'Strongest: real builds, design, tricky bugs. Uses plan limits fastest.' },
+  { id: 'fable', label: 'Fable', blurb: 'Most capable: the hardest builds, design and diagnosis. Slowest, and uses plan limits fastest.' },
+  { id: 'opus', label: 'Opus', blurb: 'Strong all-rounder: real builds, design, tricky bugs.' },
   { id: 'sonnet', label: 'Sonnet', blurb: 'Fast and capable: everyday edits and small jobs.' },
   { id: 'haiku', label: 'Haiku', blurb: 'Cheapest and quickest: simple helpers and look-ups.' }
 ]

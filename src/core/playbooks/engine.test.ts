@@ -26,8 +26,8 @@ describe('PlaybookEngine', () => {
     expect(engine.onUserTurn([r.playbook], facts('short'), limits).fired).toEqual([])
     const out = engine.onUserTurn([r.playbook], facts('x'.repeat(80)), limits)
     expect(out.fired.map((f) => f.id)).toEqual(['long-message-breakdown'])
-    expect(out.block).toContain('you also mentioned')
-    expect(out.block).toContain('(goal: Answer the main point')
+    expect(out.block).toContain('Do every job they asked for in this reply')
+    expect(out.block).toContain('(goal: Deal with every part of a long message')
     const fired = events.find((e) => e.ev === 'trigger.fired')!
     expect(fired.data.why).toBe('when chars > tuning.longMessageChars and not fromSplit (chars 80, tuning.longMessageChars 50, fromSplit false)')
     expect(engine.onUserTurn([r.playbook], facts('x'.repeat(80), { fromSplit: true }), limits).fired).toEqual([])

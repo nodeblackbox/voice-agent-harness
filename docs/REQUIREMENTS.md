@@ -24,6 +24,15 @@ this is the "why" and the bar each part has to meet.
   when its sockets are merely busy.
 - **Nothing the user says is lost.** No dropped words while a model reloads, no cut-off replies without
   a reason in the log.
+- **Every part of a message is acted on.** A message that holds an answer, a job for a session and an idea gets
+  all three dealt with in the same reply: jobs are sent, not read back. A job the assistant says it is sending is
+  sent: if the reply runs out of room while writing it, the app asks again for that call, and says so out loud when
+  that fails too.
+- **A session gets the owner's own words.** Every task handed to a Claude Code session carries the last few things
+  the owner said, word for word, under the written brief, because the voice model and the brief writer can both
+  misread speech.
+- **The thinking is visible.** When the model thinks before answering, a summary of that thinking sits in its own
+  section above the reply, apart from the steps it took and from what it said.
 
 - Replies are written to be heard and laid out to be read: separate parts get their own paragraphs (also between
   the steps of a reply that used tools), and three or more items become a short list in the chat that the voice

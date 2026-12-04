@@ -13,7 +13,7 @@ export const TEMPLATES: Template[] = [
     text: `---
 kind: playbook
 title: Break down long messages
-goal: Answer the main point briefly and name everything else that was said, so nothing gets lost.
+goal: Deal with every part of a long message in the same reply, so nothing is only read back.
 enabled: true
 priority: normal
 triggers:
@@ -23,10 +23,13 @@ gates:
   cooldownS: 0
 tags: [speech]
 ---
-The user just said a lot in one go, probably several ideas at once. Do not try to answer all of it in full.
-First answer the one thing they most seem to want, in two or three sentences.
-Then say "you also mentioned" and name the other topics in a few words each, in the order they came up.
-End by asking which one they want to go into next.
+The user just said a lot in one go, usually several things at once. Sort it before you answer: what they asked
+you to do, what they answered, what is an idea, what is a complaint about you.
+Do every job they asked for in this reply, tools first, each on its own.
+Then answer in parts, one short paragraph each, in the order they came up: what you did with it, or what you make
+of it. Leave out anything that needs no reply.
+Ask a question only if something they asked for cannot be done without the answer. Never finish by asking which
+topic they want to go into next.
 `
   },
   {
@@ -34,7 +37,7 @@ End by asking which one they want to go into next.
     text: `---
 kind: playbook
 title: Idea, not instruction
-goal: Treat thinking out loud as an idea to shape, not as work to start.
+goal: Shape thinking out loud as an idea without starting work on it, and still do what was actually asked.
 enabled: true
 priority: high
 triggers:
@@ -44,10 +47,11 @@ gates:
   cooldownS: 0
 tags: [jev]
 ---
-The user is thinking out loud, not asking for anything to be done yet.
-Do not start, queue or plan any work: no Claude Code sessions, no file changes, no tool that changes anything.
-Say back the idea in one sentence so they know you got it, add the one thought or question that would help
-them shape it, and offer to note it down. Only act on it if they then ask you to.
+Some of what the user said is thinking out loud, not a request.
+For those parts, do not start work nobody asked for. Say the idea back in one sentence so they know you got it,
+add the one thought or question that would help them shape it, and offer to note it down.
+This covers the musing only. Anything in the same message that is a request (an answer to your question, "send
+it", "do it", "get a session on it") is done in this reply as usual.
 `
   },
   {

@@ -422,7 +422,7 @@ describe('ClaudeView', () => {
     await click(host.querySelector('[aria-label="Model for this session"] button:nth-child(2)') as HTMLElement)
     await click(host.querySelector('[aria-label="Effort for this session"] button:nth-child(4)') as HTMLElement)
     await click(button('Start'))
-    expect(claude.start).toHaveBeenCalledWith('scraper', undefined, undefined, 'auto', 'opus', 'high')
+    expect(claude.start).toHaveBeenCalledWith('scraper', undefined, undefined, 'auto', 'fable', 'high')
   })
 
   it('shows the extra folders a session works in, and can take one away', async () => {
@@ -440,7 +440,7 @@ describe('ClaudeView', () => {
     expect(pill).toBeTruthy()
     await click(pill)
     await click(host.querySelector('[aria-label="Model for this session"] button:nth-child(2)') as HTMLElement)
-    expect(claude.configure).toHaveBeenCalledWith('s1', { model: 'opus' })
+    expect(claude.configure).toHaveBeenCalledWith('s1', { model: 'fable' })
   })
 
   it('shows which login sessions bill: the Claude subscription', async () => {
