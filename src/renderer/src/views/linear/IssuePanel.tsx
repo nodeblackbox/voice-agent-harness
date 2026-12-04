@@ -1,12 +1,13 @@
 // The right-hand panel for one Linear issue: state, priority, description, links and comments.
 import { useEffect, useState } from 'react'
 import { ExternalLink, Send, X } from 'lucide-react'
-import type { LinearIssueDetail, LinearState } from '@shared/linear'
+import type { LinearIssueDetail, LinearJob, LinearState } from '@shared/linear'
 import { PRIORITIES, orderStates } from '@shared/linear'
 import { T } from '../../theme'
 import { Btn, IconBtn, SectionTitle, Select } from '../../components/primitives'
 import { Markdown } from '../claude/Markdown'
 import { LabelChip, PriorityIcon, StateIcon } from './bits'
+import { SendToSession } from './SendToSession'
 
 const RELATION: Record<string, [string, string]> = {
   blocks: ['Blocks', 'Blocked by'],
@@ -19,14 +20,20 @@ export function IssuePanel({
   id,
   states,
   version,
+  job,
   onClose,
   onChange,
-  onOpen
+  onOpen,
+  onSent
 }: {
   id: string
   states: LinearState[]
   /** Bumped by the board after it changes this issue, so the panel re-reads it. */
   version: number
+  /** The session working on this issue right now, if any. */
+  job?: LinearJob
+  /** The issue was handed to a session: the board should look again. */
+  onSent?: () => void
   onClose: () => void
   onChange: (id: string, patch: { stateId?: string; priority?: number }) => Promise<void>
   onOpen: (identifier: string) => void
@@ -157,6 +164,8 @@ export function IssuePanel({
                 <div className="text-sm" style={{ color: T.text3 }}>No description.</div>
               )}
             </div>
+
+            {!!window.api.linear.send && !['completed', 'canceled', 'duplicate'].includes(issue.state.type) && <SendToSession issue={issue} job={job} onSent={() => { onSent?.(); void load() }} />}
 
             {(issue.parent || issue.children.length > 0 || issue.relations.length > 0) && (
               <div className="flex flex-col gap-1.5">

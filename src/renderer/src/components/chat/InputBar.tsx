@@ -8,6 +8,7 @@ import { Dropdown, MenuItem } from '../primitives'
 import { VoiceBars } from '../VoiceBars'
 import { ClaudeStrip } from './ClaudeStrip'
 import { useDraft } from '../../state/inputDrafts'
+import { Aurora } from './Aurora'
 
 const MODES: Array<{ id: Mode; label: string; desc: string }> = [
   { id: 'ask', label: 'Ask', desc: 'Single reply, tools only if needed' },
@@ -126,7 +127,8 @@ export function InputBar() {
       className="absolute left-0 right-0 flex justify-center px-6"
       style={{ bottom: 0, paddingTop: 28, paddingBottom: 20, pointerEvents: 'none', background: `linear-gradient(to top, ${T.bg} 0%, ${T.bg} 72%, ${alpha(T.bg, 0)} 100%)` }}
     >
-      <div className="w-full flex flex-col gap-2" style={{ maxWidth: 720, pointerEvents: 'auto' }}>
+      <Aurora state={agentState} listening={listening} />
+      <div className="w-full flex flex-col gap-2" style={{ maxWidth: 720, pointerEvents: 'auto', position: 'relative' }}>
         {claudeOn && <ClaudeStrip />}
         <div className="flex items-center gap-2 px-1">
           <button

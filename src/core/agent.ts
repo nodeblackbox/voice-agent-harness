@@ -33,6 +33,11 @@ import { SentenceChunker } from './speech/chunker'
 import { toolLabel } from './speech/fillers'
 import { describeInput, describeOutput, mcpServerOf, toolKind } from './tools/describe'
 import { claudeContextBlock, claudeTools } from './tools/claude'
+import { reportTools } from './tools/reports'
+import { tidyTools } from './tools/tidy'
+import type { BoardKeeper } from './linear/tidy'
+import { waitingBlock, type FollowThrough } from './claude/followup'
+import { DEFAULT_FOLLOW } from '@shared/followup'
 import type { ClaudeSessionManager } from './claude/manager'
 import { writeHandoff } from './claude/handoff'
 import type { CcSession } from '@shared/claude'
@@ -939,7 +944,7 @@ export class Agent {
       appDir: this.pickedProject(settings) ? (this.deps.appDir?.() ?? undefined) : undefined,
       memoryBlock: memory.block,
       skillsBlock: skillsBlock(this.deps.skills()),
-      claudeBlock: this.claudeOn(settings) ? claudeContextBlock(this.deps.claude!) : undefined,
+      claudeBlock: this.claudeOn(settings) ? claudeContextBlock(this.deps.claude!) + this.waitingForUser() : undefined,
       expressiveBlock: this.expressiveBlock(settings),
       voiceLine: this.voiceLine(settings),
       diagramsBlock: this.deps.diagrams ? diagramContextBlock(this.deps.diagrams.library, this.sessionId) : undefined,
@@ -1655,6 +1660,7 @@ export class Agent {
       const want = target.session.trim().toLowerCase()
       const found = this.deps.claude!.list().find((x) => x.id === target.session || x.name.toLowerCase() === want)
       if (!found) return { ok: false, note: `there is no Claude Code session called "${target.session}"` }
+      this.follow?.track({ sessionId: found.id, session: found.name, ask: this.lastAsk(), task: prompt, from: 'runbook' })
       const sent = this.deps.claude!.send(found.id, prompt)
       return sent.ok ? { ok: true, note: `told "${found.name}"${sent.queued ? ' (queued behind its current work)' : ''}` } : { ok: false, note: sent.error }
     }
@@ -1804,6 +1810,45 @@ export class Agent {
     return r.text
   }
 
+  /**
+   * Follow-through on Claude Code sessions (core/claude/followup), set by the main process once both exist: jobs the
+   * assistant hands over are tracked here, and its open questions are put in front of the voice model.
+   */
+  follow?: FollowThrough
+  /** The board tidy (core/linear/tidy), set by the main process: the linear_tidy tools exist when it is. */
+  board?: BoardKeeper
+
+  /** What the user last said, word for word: the measure a finished job is checked against. */
+  private lastAsk(): string {
+    return this.messages
+      .filter((m) => m.role === 'user' && m.text.trim())
+      .slice(-3)
+      .map((m) => m.text.replace(/\s+/g, ' ').trim())
+      .join('\n\n')
+  }
+
+  /** Reviewed jobs that still want the user, as lines under the session list in the prompt. */
+  private waitingForUser(): string {
+    const block = this.follow ? waitingBlock(this.follow.reports()) : ''
+    return block ? `\n\nFinished jobs waiting on the user (claude_reports reads them; action "send" sends a suggested step, "reply" passes on their answer):\n${block}` : ''
+  }
+
+  /** The board tidy's model call: the same model as the session check, with room for a long list of moves. */
+  boardReview(system: string, prompt: string): Promise<string> {
+    return this.followReview(system, prompt, 6000, 90_000)
+  }
+
+  /** The model call that checks a finished session's reply against what was asked (Settings, else the chat model). */
+  async followReview(system: string, prompt: string, maxOutputTokens = 1500, timeoutMs?: number): Promise<string> {
+    const s = this.deps.settings()
+    const f = { ...DEFAULT_FOLLOW, ...(s.claude.followUp ?? {}) }
+    const model = (f.model && findModel(f.model)) || resolveModel(s.modelId, this.deps.keys)?.model || findModel(DEFAULT_FALLBACK_MODEL_ID)!
+    const t0 = Date.now()
+    const out = await generateText({ model: this.factory.create(model).model, system, prompt, maxOutputTokens, temperature: 0, abortSignal: AbortSignal.timeout(timeoutMs ?? s.sessions.reviewTimeoutMs) })
+    this.tr('follow.model', { model: model.id, ms: Date.now() - t0, inputTokens: out.usage.inputTokens ?? 0, outputTokens: out.usage.outputTokens ?? 0 })
+    return out.text
+  }
+
   /** The read-only PC tools are offered when they are on and at least one folder is approved. */
   private exploreOn(s: Settings): boolean {
     return !!s.explore?.enabled && this.explorer.roots().length > 0
@@ -1914,10 +1959,19 @@ export class Agent {
     if (this.deps.mcp.enabled()) Object.assign(tools, mcpTools(this.deps.mcp))
     if (this.claudeOn(s)) {
       const h = { ...DEFAULT_HANDOFF, ...(s.claude.handoff ?? {}) }
-      Object.assign(tools, claudeTools(this.deps.claude!, h.enabled ? { handoff: (task, cs, isNew, callId) => this.handoffBrief(task, cs, isNew, model, s, callId) } : {}))
+      const follow = this.follow
+      Object.assign(
+        tools,
+        claudeTools(this.deps.claude!, {
+          ...(h.enabled ? { handoff: (task, cs, isNew, callId) => this.handoffBrief(task, cs, isNew, model, s, callId) } : {}),
+          ...(follow ? { track: (cs, task, issue) => follow.track({ sessionId: cs.id, session: cs.name, ask: this.lastAsk(), task, issue, from: 'assistant' }), retask: (id, text) => follow.setTask(id, text) } : {})
+        })
+      )
+      if (follow) Object.assign(tools, reportTools(follow))
     }
     if (this.deps.diagrams) Object.assign(tools, diagramTools(this.deps.diagrams, () => this.sessionId))
     if (this.deps.linear?.configured) Object.assign(tools, linearTools(this.deps.linear, this.linearConfirms))
+    if (this.deps.linear?.configured && this.board) Object.assign(tools, tidyTools(this.board))
     const admin = this.deps.playbookAdmin
     if (admin) {
       Object.assign(

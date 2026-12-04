@@ -5,6 +5,7 @@ import type { ClaudeSessionManager } from '../claude/manager'
 import type { CcEvent, CcPending, CcSession } from '../claude/types'
 
 const sessionRef = z.string().default('').describe('Session name (or part of it). Leave empty when there is only one session.')
+const issueRef = z.string().default('').describe('Optional: the Linear issue this work is for, e.g. "EVI-12", when the user names one or the task came from one. Its card then moves by itself: to In Progress now, to In Review when the job is checked and done.')
 const modeEnum = z.enum(CC_MODES as [CcMode, ...CcMode[]])
 const isAll = (ref: string | undefined) => /^(all|every(one|thing| session)?|all sessions)$/i.test((ref ?? '').trim())
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s)
@@ -67,6 +68,13 @@ export interface ClaudeToolOptions {
    * sent once the brief is written, a few seconds later, so the voice reply is not held up.
    */
   handoff?: (task: string, s: CcSession, isNew: boolean, callId?: string) => Promise<string>
+  /**
+   * Remember a task as it is handed to a session, so its result can be checked against what the user asked for when
+   * the session finishes (see core/claude/followup). Called before the task is sent.
+   */
+  track?: (s: CcSession, task: string, issue?: string) => { id: string } | undefined
+  /** The full brief of a tracked job, once the writer has it. */
+  retask?: (jobId: string, text: string) => void
 }
 
 export function claudeTools(m: ClaudeSessionManager, opts: ClaudeToolOptions = {}): ToolSet {
@@ -76,10 +84,14 @@ export function claudeTools(m: ClaudeSessionManager, opts: ClaudeToolOptions = {
     ? 'In a sentence or two: what to do and what matters most. The app writes the full brief from this conversation and adds the user\'s own words.'
     : 'Full, self-contained, written as a clear brief.'
   /** Send `task` to a session, through the brief writer when it is on. Returns whether it went through the writer. */
-  const deliver = (s: CcSession, task: string, isNew: boolean, now = false, callId?: string): boolean => {
+  const deliver = (s: CcSession, task: string, isNew: boolean, now = false, callId?: string, issue?: string): boolean => {
     if (!opts.handoff) return false
+    const job = opts.track?.(s, task, issue)
     void opts.handoff(task, s, isNew, callId).then(
-      (text) => { m.send(s.id, text || task, { now }) },
+      (text) => {
+        if (job && text) opts.retask?.(job.id, text)
+        m.send(s.id, text || task, { now })
+      },
       () => { m.send(s.id, task, { now }) }
     )
     return true
@@ -106,6 +118,7 @@ export function claudeTools(m: ClaudeSessionManager, opts: ClaudeToolOptions = {
         model: z.string().default('').describe('Optional: the Claude Code model for every session started in this call: "fable" (most capable, slowest), "opus", "sonnet", "haiku" (cheapest). Empty = the global setting.'),
         also_folders: z.array(z.string()).default([]).describe('Optional: FULL paths of more existing folders it should also work in as its own (e.g. a project and its data folder). Only when the user asks for several folders.'),
         effort: z.enum(['', ...CC_EFFORTS] as [string, ...string[]]).default('').describe('Optional thinking effort: low, medium, high, xhigh, max. Only when the user asks for more or less thinking. Empty = the global setting.'),
+        issue: issueRef,
         brief: z.string().default('').describe('Optional: standing instructions for every session started in this call, saved as BRIEF.md in its folder and appended to its system prompt on every run.'),
         auto_compact: z.boolean().default(false).describe('Optional: compact the conversation by itself when the context passes about 70% of the window (at most 150k tokens).'),
         more: z
@@ -113,13 +126,15 @@ export function claudeTools(m: ClaudeSessionManager, opts: ClaudeToolOptions = {
           .default([])
           .describe('Further sessions to start in the same go, each with its own name, task and optional folder.')
       }),
-      execute: async ({ name, task, folder, mode, model, effort, also_folders, brief: standing, auto_compact, more }, call) => {
-        const results = [{ name, task, folder }, ...(more ?? [])].map((s) => {
+      execute: async ({ name, task, folder, mode, model, effort, also_folders, brief: standing, auto_compact, more, issue }, call) => {
+        const results = [{ name, task, folder }, ...(more ?? [])].map((s, i) => {
           const viaBrief = !!opts.handoff && !!s.task?.trim()
           const r = m.start(s.name, viaBrief ? undefined : s.task || undefined, {
             folder: s.folder || undefined, mode: mode || undefined, model: model || undefined, effort: (effort || undefined) as CcEffort | undefined, folders: also_folders?.length ? also_folders : undefined, brief: standing || undefined, autoCompact: auto_compact || undefined
           })
-          if (r.ok && viaBrief) deliver(r.session, s.task, true, false, call?.toolCallId)
+          // the issue belongs to the first session of the call
+          if (r.ok && viaBrief) deliver(r.session, s.task, true, false, call?.toolCallId, i === 0 ? issue : undefined)
+          else if (r.ok && s.task?.trim()) opts.track?.(r.session, s.task, i === 0 ? issue : undefined)
           return r.ok
             ? { status: 'started', session: brief(r.session, m), ...(viaBrief ? { task: 'writing its full brief from this conversation; it starts work in a few seconds' } : {}) }
             : { status: 'failed', name: s.name, error: r.error }
@@ -134,21 +149,23 @@ export function claudeTools(m: ClaudeSessionManager, opts: ClaudeToolOptions = {
       inputSchema: z.object({
         session: sessionRef.describe('Session name (or part of it), or "all" for every session. Leave empty when there is only one session.'),
         prompt: z.string().min(1).describe(`The instruction. ${taskHint}`),
-        mode: z.enum(['queue', 'now']).default('queue')
+        mode: z.enum(['queue', 'now']).default('queue'),
+        issue: issueRef
       }),
-      execute: async ({ session, prompt, mode }, call) => {
-        const sendTo = (s: CcSession) => {
+      execute: async ({ session, prompt, mode, issue }, call) => {
+        const sendTo = (s: CcSession, forIssue?: string) => {
+          opts.track?.(s, prompt, forIssue)
           const r = m.send(s.id, prompt, { now: mode === 'now' })
           return r.ok ? { status: r.queued ? 'queued' : mode === 'now' ? 'redirecting' : 'sent', session: s.name } : { status: 'failed', session: s.name, error: r.error }
         }
         if (isAll(session)) {
           const all = m.list()
-          return all.length ? { results: all.map(sendTo) } : { status: 'failed', error: 'There are no sessions.' }
+          return all.length ? { results: all.map((s) => sendTo(s)) } : { status: 'failed', error: 'There are no sessions.' }
         }
         const f = find(session)
         if (!f.ok) return { status: 'failed', error: f.error }
-        if (deliver(f.session, prompt, false, mode === 'now', call?.toolCallId)) return { status: 'sending', session: f.session.name, note: 'writing the full instruction from this conversation; it goes in a few seconds' }
-        return sendTo(f.session)
+        if (deliver(f.session, prompt, false, mode === 'now', call?.toolCallId, issue || undefined)) return { status: 'sending', session: f.session.name, note: 'writing the full instruction from this conversation; it goes in a few seconds' }
+        return sendTo(f.session, issue || undefined)
       }
     }),
 

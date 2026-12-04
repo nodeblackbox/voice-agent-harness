@@ -239,3 +239,41 @@ describe('claude tools: handoff brief', () => {
     expect(m.list()[0]!.status).toBe('running')
   })
 })
+
+describe('claude tools: jobs are tracked for follow-through', () => {
+  function tracked(handoff?: (task: string) => Promise<string>) {
+    const jobs: Array<{ session: string; task: string; issue?: string }> = []
+    const retasks: Array<[string, string]> = []
+    const m = new ClaudeSessionManager({ sdk: () => ({ messages: never, interrupt: async () => {}, close: () => {} }), workspaceRoot: 'C:/fake/ws', mkdir: () => {}, defaultMode: 'auto', maxSessions: 4 })
+    const tools = claudeTools(m, {
+      ...(handoff ? { handoff: (task: string) => handoff(task) } : {}),
+      track: (s, task, issue) => { jobs.push({ session: s.name, task, ...(issue ? { issue } : {}) }); return { id: `job${jobs.length}` } },
+      retask: (id, text) => retasks.push([id, text])
+    }) as Record<string, { execute: (a: any, o: any) => Promise<any> }>
+    const call = (name: string, args: Record<string, unknown> = {}) => tools[name]!.execute(args, { toolCallId: 't', messages: [] })
+    return { jobs, retasks, call }
+  }
+  const flush = () => new Promise<void>((r) => setTimeout(r, 0))
+
+  it('a started task and a sent one are both remembered, with the issue they are for', async () => {
+    const { jobs, call } = tracked()
+    await call('claude_start', { name: 'Scraper', task: 'cut the cost per job', issue: 'EVI-40', more: [{ name: 'Other', task: 'tidy up' }] })
+    await call('claude_send', { session: 'Scraper', prompt: 'now add the report' })
+    expect(jobs).toEqual([{ session: 'Scraper', task: 'cut the cost per job', issue: 'EVI-40' }, { session: 'Other', task: 'tidy up' }, { session: 'Scraper', task: 'now add the report' }])
+  })
+
+  it('with the brief writer, the job is tracked before the brief exists and gets the full brief once it does', async () => {
+    const { jobs, retasks, call } = tracked(async (task) => `## Task\n${task}, in full`)
+    await call('claude_start', { name: 'S' })
+    await call('claude_send', { session: 'S', prompt: 'add tests', issue: 'EVI-7' })
+    expect(jobs).toEqual([{ session: 'S', task: 'add tests', issue: 'EVI-7' }])
+    await flush()
+    expect(retasks).toEqual([['job1', '## Task\nadd tests, in full']])
+  })
+
+  it('a session started without a task tracks nothing', async () => {
+    const { jobs, call } = tracked()
+    await call('claude_start', { name: 'Empty' })
+    expect(jobs).toEqual([])
+  })
+})

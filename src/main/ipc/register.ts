@@ -24,7 +24,9 @@ import type { PlaybookReview } from '../services/playbookReview'
 import { testPlaybook } from '@core/playbooks/test-run'
 import type { JevClient } from '@core/jev/client'
 import type { LinearClient } from '@core/linear/client'
-import type { LinearIssueCreate, LinearIssuePatch } from '@shared/linear'
+import type { LinearIssueCreate, LinearIssuePatch, LinearSend } from '@shared/linear'
+import type { FollowThrough } from '@core/claude/followup'
+import type { BoardService } from '../services/board'
 import type { DiagramCheck } from '@shared/diagram'
 import { CC_EFFORTS, CC_MODES, type CcAnswer, type CcEffort, type CcMode } from '@shared/claude'
 import { consoleHistory, log, logAt } from '../services/log'
@@ -47,6 +49,8 @@ export interface IpcDeps {
   review: PlaybookReview
   jev: JevClient
   linear: LinearClient
+  follow: FollowThrough
+  board: BoardService
   services: () => ServiceStatus[]
   edgeRoute: EdgeRouteService
   kokoro: { start(opts?: { force?: boolean }): Promise<boolean> }
@@ -298,6 +302,25 @@ export function registerIpc(d: IpcDeps): void {
   h(IPC.linearComment, (_e, id: string, body: string) => d.linear.comment(String(id), String(body ?? '')))
   h(IPC.linearOpen, async (_e, url: string) => {
     if (String(url).startsWith('https://linear.app/')) await shell.openExternal(String(url))
+  })
+  h(IPC.linearSend, (_e, x: LinearSend) => d.board.send(x))
+  h(IPC.linearJobs, () => d.board.jobs())
+  h(IPC.linearTidy, (_e, teamId?: string) => d.board.keeper.propose(typeof teamId === 'string' ? teamId : undefined))
+  h(IPC.linearTidyLast, () => d.board.keeper.last)
+  h(IPC.linearTidyApply, (_e, issues?: string[]) => d.board.keeper.apply(Array.isArray(issues) && issues.length ? issues.map(String) : undefined))
+  // Inbox: reports on finished sessions
+  h(IPC.reportsList, () => d.follow.reports())
+  h(IPC.reportsRead, (_e, ids?: string[]) => {
+    d.follow.markRead(Array.isArray(ids) ? ids.map(String) : undefined)
+    return d.follow.reports()
+  })
+  h(IPC.reportsAct, (_e, id: string, action: 'send' | 'reply' | 'dismiss', text?: string) => {
+    const r = d.follow.act(String(id), action, String(text ?? ''))
+    return r.ok ? { ok: true } : r
+  })
+  h(IPC.reportsClear, () => {
+    d.follow.clearRead()
+    return d.follow.reports()
   })
   h(IPC.mcpStatus, () => d.mcp.statuses())
   h(IPC.mcpReload, () => d.mcp.reload())

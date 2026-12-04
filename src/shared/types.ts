@@ -4,6 +4,7 @@
 import type { DiagramDoc } from './diagram'
 import type { CcEffort, CcManagerEvent, CcMode } from './claude'
 import type { TuningValues } from './tuning'
+import type { FollowSettings, SessionReport } from './followup'
 
 export type Provider = 'anthropic' | 'openai' | 'groq' | 'google' | 'xai'
 
@@ -532,6 +533,7 @@ export type PlaybackSettings = TuningValues['playback']
 export type MemorySettings = TuningValues['memory']
 export type PlaybookSettings = TuningValues['playbooks']
 export type RuntimeSettings = TuningValues['runtime']
+export type SessionTuning = TuningValues['sessions']
 
 export interface SttSettings {
   model: string
@@ -690,6 +692,8 @@ export interface ClaudeSettings {
   planEffort?: CcEffort
   /** Rewrite what the voice model sends a session into a full brief using the recent conversation. */
   handoff?: HandoffSettings
+  /** What happens when a session finishes a job the assistant handed it: checked, reported, and carried on. */
+  followUp?: FollowSettings
   /** Sessions open at once (idle, working or waiting); stopped ones don't count. 1-24. */
   maxSessions: number
   /** Minutes between readings of the plan's usage limits (the endpoint rate-limits hard). Default 15. */
@@ -733,6 +737,7 @@ export interface Settings {
   playback: PlaybackSettings
   memory: MemorySettings
   playbooks: PlaybookSettings
+  sessions: SessionTuning
   runtime: RuntimeSettings
   stt: SttSettings
   behaviour: BehaviourSettings
@@ -848,6 +853,8 @@ export type AgentEvent =
   | { type: 'runbooks-changed' }
   | { type: 'mcp-changed' }
   | { type: 'claude'; event: CcManagerEvent }
+  /** The Inbox changed: a session's job was reviewed, or a report was read or dealt with. */
+  | { type: 'reports'; reports: SessionReport[] }
   /** A diagram was drawn, changed or (doc null) deleted. */
   | { type: 'diagram'; id: string; doc: DiagramDoc | null }
 

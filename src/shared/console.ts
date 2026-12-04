@@ -189,6 +189,21 @@ export function describe(e: ConsoleEntry): ConsoleRow {
         ? row(`Reply hit its length limit while writing ${cut.join(', ')}`, d.retry ? 'second try cut too: nothing was sent' : 'asking again for the lost call', d.retry ? 'bad' : 'warn')
         : row('Reply hit its length limit', `${str(d.outputTokens)} tokens`, 'warn')
     }
+    case 'follow.tracked':
+      return row(`Job handed to ${str(d.session)}`, d.issue ? `for ${str(d.issue)}` : `from the ${str(d.from)}`, 'accent')
+    case 'follow.review': {
+      const v = str(d.verdict)
+      const what = v === 'done' ? 'did the job' : v === 'continued' ? 'stopped short: sent on' : v === 'suggested' ? 'stopped short: next step waits for you' : v === 'needs_you' ? 'needs your decision' : 'finished, not checked'
+      return row(`${str(d.session)} ${what}`, str(d.error ?? d.headline ?? ''), v === 'needs_you' || v === 'suggested' ? 'warn' : v === 'unchecked' ? 'bad' : 'good')
+    }
+    case 'follow.act':
+      return row(`Inbox: ${str(d.action)} for ${str(d.session)}`, '', 'accent')
+    case 'linear.sent':
+      return row(`${str(d.issue)} sent to ${str(d.session)}`, d.queued ? 'queued behind its current work' : '', 'accent')
+    case 'linear.tidy':
+      return row(`Board checked: ${str(d.moves)} move${d.moves === 1 ? '' : 's'} proposed`, `${str(d.looked)} open issues, ${str(d.sure)} sure`, 'accent')
+    case 'linear.tidy_applied':
+      return row(`Board tidy moved ${str(d.applied)} card${d.applied === 1 ? '' : 's'}`, d.failed ? `${str(d.failed)} failed` : '', d.failed ? 'warn' : 'good')
     case 'turn.step_limit':
       return row('Tool round limit reached', `${str(d.steps)} of ${str(d.maxSteps)}`, 'warn')
     case 'turn.cancel': {

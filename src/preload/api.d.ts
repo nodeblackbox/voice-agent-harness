@@ -1,7 +1,8 @@
 import type { DiagramCheck, DiagramDoc, DiagramSummary } from '@shared/diagram'
 import type { ConsoleEntry } from '@shared/console'
 import type { SessionUsage } from '@shared/usage'
-import type { LinearBoard, LinearIssueCreate, LinearIssueDetail, LinearIssuePatch } from '@shared/linear'
+import type { LinearBoard, LinearIssueCreate, LinearIssueDetail, LinearIssuePatch, LinearJob, LinearSend, TidyApplied, TidyResult } from '@shared/linear'
+import type { SessionReport } from '@shared/followup'
 import type { CcAccount, CcAnswer, CcEffort, CcEvent, CcExternal, CcFile, CcFileContent, CcFileSaved, CcMode, CcResult, CcSession, CcUsage } from '@shared/claude'
 import type {
   KeyName,
@@ -123,6 +124,25 @@ export interface VoiceAgentApi {
     comment(id: string, body: string): Promise<void>
     /** Opens a linear.app link in the browser. */
     open(url: string): Promise<void>
+    /** Hand an issue to a Claude Code session as a full task; its card then moves by itself. */
+    send(x: LinearSend): Promise<CcResult<{ session: CcSession; queued: boolean }>>
+    /** Issues that are out with a session right now. */
+    jobs(): Promise<LinearJob[]>
+    /** Check the board against what has been done and propose moves (takes up to a minute; nothing is moved). */
+    tidy(teamId?: string): Promise<TidyResult>
+    tidyLast(): Promise<TidyResult | null>
+    /** Make the proposed moves for these issues (none given: the sure ones). */
+    tidyApply(issues?: string[]): Promise<TidyApplied>
+  }
+  /** The Inbox: reports on finished Claude Code sessions. Live changes arrive as `{type:'reports'}` events. */
+  reports: {
+    list(): Promise<SessionReport[]>
+    /** Mark read: these, or all when none are given. */
+    read(ids?: string[]): Promise<SessionReport[]>
+    /** send: its suggested next step (or `text`) goes to the session. reply: `text` answers its question. dismiss: close it. */
+    act(id: string, action: 'send' | 'reply' | 'dismiss', text?: string): Promise<{ ok: true } | { ok: false; error: string }>
+    /** Drop the reports that are read and want nothing more. */
+    clear(): Promise<SessionReport[]>
   }
   playbooks: {
     list(): Promise<PlaybooksState>

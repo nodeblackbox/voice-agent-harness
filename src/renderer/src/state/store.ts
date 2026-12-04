@@ -1,3 +1,4 @@
+import type { SessionReport } from '@shared/followup'
 import { useDiagrams } from './diagrams'
 import { create } from 'zustand'
 import type {
@@ -33,7 +34,7 @@ import { applyTheme } from '../lib/theme-mode'
 import { single } from '../lib/single'
 import { startConsole } from './console'
 
-export type View = 'chat' | 'claude' | 'prompts' | 'skills' | 'playbooks' | 'memory' | 'projects' | 'linear' | 'console' | 'diagnostics' | 'settings'
+export type View = 'chat' | 'inbox' | 'claude' | 'prompts' | 'skills' | 'playbooks' | 'memory' | 'projects' | 'linear' | 'console' | 'diagnostics' | 'settings'
 /** What the chat's right-hand panel shows. */
 export type RightTab = 'glance' | 'console'
 
@@ -116,6 +117,8 @@ interface Store {
   playbookFocus: string | null
   /** Claude Code sessions managed by voice, with their recent output. */
   claudeSessions: CcSession[]
+  /** The Inbox: reports on finished Claude Code sessions, newest first. */
+  reports: SessionReport[]
   claudeOutput: Record<string, CcEvent[]>
   claudeSelected: string | null
   /** The sentence being played right now, for the live highlight in the transcript. */
@@ -193,6 +196,7 @@ export const useStore = create<Store>((set, get) => ({
   runbooksVersion: 0,
   playbookFocus: null,
   claudeSessions: [],
+  reports: [],
   claudeOutput: {},
   claudeSelected: null,
   speaking: null,
@@ -331,6 +335,9 @@ export const useStore = create<Store>((set, get) => ({
           if (e.event.type === 'needs-input') get().pushToast('warn', `${e.event.name} needs you`)
           break
         }
+        case 'reports':
+          set({ reports: e.reports })
+          break
         case 'mcp-changed':
           set({ mcpVersion: get().mcpVersion + 1 })
           void get().reloadServices()
@@ -338,6 +345,9 @@ export const useStore = create<Store>((set, get) => ({
           break
       }
     }))
+
+    // the Inbox is loaded apart from the rest: an older main process (before a restart) does not have it yet
+    void window.api.reports?.list().then((reports) => set({ reports })).catch(() => undefined)
 
     const [settings, models, styles, projects, sessions, services, keys, history, context, skills] = await Promise.all([
       window.api.settings.get(),

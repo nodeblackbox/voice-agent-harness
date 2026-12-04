@@ -1,12 +1,13 @@
 // Linear Kanban board: one column per workflow state; drag a card to move it, click it for details.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Check, Eye, EyeOff, Plus, RefreshCw, Search, SquareKanban, X } from 'lucide-react'
-import type { LinearBoard, LinearIssue, LinearState } from '@shared/linear'
+import { Check, Eye, EyeOff, Plus, RefreshCw, Search, Sparkles, SquareKanban, X } from 'lucide-react'
+import type { LinearBoard, LinearIssue, LinearJob, LinearState } from '@shared/linear'
 import { PRIORITIES, orderIssues, orderStates } from '@shared/linear'
 import { T, alpha } from '../theme'
 import { useStore } from '../state/store'
 import { Btn, IconBtn, Select } from '../components/primitives'
 import { IssuePanel } from './linear/IssuePanel'
+import { TidyPanel } from './linear/TidyPanel'
 import { Avatar, LabelChip, PriorityIcon, StateIcon, ago } from './linear/bits'
 
 const TEAM_KEY = 'va.linear.team'
@@ -42,6 +43,10 @@ export function LinearView() {
   const [selected, setSelected] = useState<string | null>(null)
   const [version, setVersion] = useState(0)
   const [adding, setAdding] = useState<string | null>(null)
+  const [tidying, setTidying] = useState(false)
+  const [jobs, setJobs] = useState<LinearJob[]>([])
+  // a session's job was handed over, checked or finished: its card may have moved by itself
+  const reports = useStore((s) => s.reports)
   const [, tick] = useState(0)
   const teamRef = useRef<string | undefined>(read(TEAM_KEY) ?? undefined)
 
@@ -53,6 +58,8 @@ export function LinearView() {
       write(TEAM_KEY, b.team.id)
       setBoard(b)
       setError(null)
+      // which cards are out with a session (an older main process, before a restart, cannot say)
+      void window.api.linear.jobs?.().then(setJobs).catch(() => undefined)
     } catch (e) {
       setError(cleanError(e))
     } finally {
@@ -72,6 +79,13 @@ export function LinearView() {
       window.removeEventListener('focus', focus)
     }
   }, [load])
+
+  const seenReports = useRef(reports)
+  useEffect(() => {
+    if (seenReports.current === reports) return
+    seenReports.current = reports
+    void load()
+  }, [reports, load])
 
   /** Optimistic: the card moves at once and moves back if Linear refuses. */
   const change = useCallback(
@@ -186,6 +200,9 @@ export function LinearView() {
         <span className={loading ? 'va-spin' : undefined} style={{ display: 'inline-flex' }}>
           <IconBtn icon={RefreshCw} label="Refresh" w={30} size={14} onClick={() => void load()} disabled={loading} />
         </span>
+        <Btn small icon={Sparkles} disabled={!board} onClick={() => { setSelected(null); setTidying(true) }}>
+          Tidy
+        </Btn>
         <Btn small primary icon={Plus} disabled={!board} onClick={() => setAdding(columns.find((c) => c.state.type === 'unstarted')?.state.id ?? columns[0]?.state.id ?? null)}>
           New issue
         </Btn>
@@ -228,6 +245,7 @@ export function LinearView() {
                 state={state}
                 issues={issues}
                 selected={selected}
+                jobs={jobs}
                 adding={adding === state.id}
                 onAdd={() => setAdding(state.id)}
                 onCancelAdd={() => setAdding(null)}
@@ -236,13 +254,25 @@ export function LinearView() {
                   const issue = board.issues.find((i) => i.id === id)
                   if (issue && issue.stateId !== state.id) void change(id, { stateId: state.id })
                 }}
-                onSelect={setSelected}
+                onSelect={(id) => { setTidying(false); setSelected(id) }}
               />
             ))}
           </div>
         )}
         {selected && board && (
-          <IssuePanel id={selected} states={board.states} version={version} onClose={() => setSelected(null)} onChange={change} onOpen={openByIdentifier} />
+          <IssuePanel
+            id={selected}
+            states={board.states}
+            version={version}
+            job={jobs.find((j) => j.issue === board.issues.find((i) => i.id === selected)?.identifier)}
+            onClose={() => setSelected(null)}
+            onChange={change}
+            onOpen={openByIdentifier}
+            onSent={() => { setVersion((v) => v + 1); setTimeout(() => void load(), 1500) }}
+          />
+        )}
+        {tidying && !selected && board && (
+          <TidyPanel teamId={board.team.id} onClose={() => setTidying(false)} onMoved={() => void load()} onOpen={openByIdentifier} />
         )}
       </div>
     </div>
@@ -253,6 +283,7 @@ function Column({
   state,
   issues,
   selected,
+  jobs,
   adding,
   onAdd,
   onCancelAdd,
@@ -263,6 +294,7 @@ function Column({
   state: LinearState
   issues: LinearIssue[]
   selected: string | null
+  jobs: LinearJob[]
   adding: boolean
   onAdd: () => void
   onCancelAdd: () => void
@@ -313,7 +345,7 @@ function Column({
       <div className="va-scroll flex-1 overflow-y-auto px-2 pb-2 flex flex-col gap-2" style={{ minHeight: 0 }}>
         {adding && <QuickAdd onCreate={onCreate} onCancel={onCancelAdd} />}
         {issues.map((i) => (
-          <IssueCard key={i.id} issue={i} active={selected === i.id} onClick={() => onSelect(i.id)} />
+          <IssueCard key={i.id} issue={i} job={jobs.find((j) => j.issue === i.identifier)} active={selected === i.id} onClick={() => onSelect(i.id)} />
         ))}
         {issues.length === 0 && !adding && (
           <div className="text-xs text-center rounded-lg py-5" style={{ color: T.text3, border: `1px dashed ${T.border}` }}>
@@ -325,7 +357,7 @@ function Column({
   )
 }
 
-function IssueCard({ issue, active, onClick }: { issue: LinearIssue; active: boolean; onClick: () => void }) {
+function IssueCard({ issue, job, active, onClick }: { issue: LinearIssue; job?: LinearJob; active: boolean; onClick: () => void }) {
   const [dragging, setDragging] = useState(false)
   return (
     <article
@@ -385,6 +417,12 @@ function IssueCard({ issue, active, onClick }: { issue: LinearIssue; active: boo
       {issue.project && (
         <div className="text-[11px] truncate" style={{ color: T.text3 }}>
           {issue.project}
+        </div>
+      )}
+      {job && (
+        <div className="text-[11px] inline-flex items-center gap-1.5 rounded px-1.5 py-0.5 self-start" style={{ color: T.claudeText, background: alpha(T.claude, 12), maxWidth: '100%' }} title={`The Claude Code session "${job.session}" is working on this`}>
+          <span className="va-pulse" style={{ width: 6, height: 6, borderRadius: '50%', background: T.claude, flexShrink: 0 }} />
+          <span className="truncate">{job.session} is on it</span>
         </div>
       )}
     </article>

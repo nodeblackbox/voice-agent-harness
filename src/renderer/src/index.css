@@ -248,6 +248,51 @@ input[type='range'] {
   accent-color: var(--va-cyan);
 }
 
+/* Aurora behind the chat input while someone is talking: three ribbons drifting at their own pace */
+@keyframes vaAuroraA {
+  0%,
+  100% {
+    transform: translate3d(-4%, 6px, 0) scale(1, 0.92);
+  }
+  50% {
+    transform: translate3d(7%, -8px, 0) scale(1.12, 1.08);
+  }
+}
+
+@keyframes vaAuroraB {
+  0%,
+  100% {
+    transform: translate3d(5%, -6px, 0) scale(1.08, 1.05);
+  }
+  50% {
+    transform: translate3d(-8%, 8px, 0) scale(0.94, 0.9);
+  }
+}
+
+.va-aurora-a {
+  animation: vaAuroraA 9s ease-in-out infinite;
+}
+
+.va-aurora-b {
+  animation: vaAuroraB 12s ease-in-out infinite;
+}
+
+.va-aurora-c {
+  animation: vaAuroraA 15s ease-in-out infinite reverse;
+}
+
+/* talking: the ribbons move a little faster than when it is only listening */
+.va-aurora[data-aurora='you'] > div,
+.va-aurora[data-aurora='voice'] > div {
+  animation-duration: 6s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .va-aurora > div {
+    animation: none;
+  }
+}
+
 /* Claude Code view */
 @keyframes vaClaudeBreathe {
   0%,

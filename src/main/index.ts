@@ -34,6 +34,10 @@ import { registerIpc } from './ipc/register'
 import { PlaybookService } from './services/playbooks'
 import { RunbookRunStore } from './services/runbookRuns'
 import { changedFiles } from './services/gitStatus'
+import { createFollowThrough } from './services/followThrough'
+import { BoardService } from './services/board'
+import { issueHooks } from '@core/linear/jobs'
+import { DEFAULT_FOLLOW } from '@shared/followup'
 import { PlaybookLabels, PlaybookReview } from './services/playbookReview'
 import { JevClient } from '@core/jev/client'
 import { LinearClient } from '@core/linear/client'
@@ -579,9 +583,36 @@ ${fetchedList.text}`
     }
   })
 
+  // Follow-through: a finished session's reply is checked against what was asked, then carried on, flagged or filed
+  const follow = createFollowThrough(userData, {
+    settings: () => ({ mode: claude.enabled() ? { ...DEFAULT_FOLLOW, ...(settings.get().claude.followUp ?? {}) }.mode : 'off', maxSteps: settings.get().sessions.followMaxSteps }),
+    review: (system, prompt) => agent.followReview(system, prompt),
+    send: (id, prompt) => claude.manager.send(id, prompt),
+    busy: (id) => {
+      const s = claude.manager.get(id)
+      return !!s && (s.status === 'running' || s.status === 'needs_input' || s.status === 'needs_permission' || s.queued.length > 0)
+    },
+    issues: { started: (i, s) => (linear.configured ? issueHooks(linear, (m) => log('linear', m)).started(i, s) : Promise.resolve(undefined)), finished: (i, s, v, h) => (linear.configured ? issueHooks(linear, (m) => log('linear', m)).finished(i, s, v, h) : Promise.resolve(undefined)) },
+    onChange: (reports) => emit({ type: 'reports', reports }),
+    trace: (ev, data) => trace({ ev, sid: agent.currentSessionId, ...data })
+  })
+  agent.follow = follow
+  const board = new BoardService({
+    linear,
+    tools: linearTools(linear, new Map()),
+    manager: claude.manager,
+    follow,
+    folders: () => [appDir ?? '', ...store.projects().map((p) => p.path ?? '')],
+    model: (system, prompt) => agent.boardReview(system, prompt),
+    trace: (ev, data) => trace({ ev, sid: agent.currentSessionId, ...data })
+  })
+  agent.board = board.keeper
+
   registerIpc({
     win: () => win,
     agent,
+    follow,
+    board,
     store,
     settings,
     sidecar,
@@ -686,7 +717,21 @@ ${fetchedList.text}`
     } else if (event.type === 'needs-input') {
       agent.onEvent('cc.needs_input', { session: event.name, sessionId: event.id, kind: event.pending.kind, summary: event.pending.summary.slice(0, 600) }, `The Claude Code session "${event.name}" needs the user: ${event.pending.summary.slice(0, 600)}`)
     }
+    if (event.type === 'removed') follow.forget(event.id)
     if (!claude.enabled()) return
+    if (event.type === 'error') follow.failed(event.id, event.name, event.error)
+    if (event.type === 'finished') {
+      // checked first, so what is said is the verdict ("stopped short, I've told it to carry on"), not just "done"
+      const s = claude.manager.get(event.id)
+      void changedFiles(s?.workspace)
+        .then((changed) => follow.finished({ sessionId: event.id, session: event.name, summary: event.summary, changedFiles: changed, folder: s?.workspace }))
+        .catch((e: Error) => { logAt('warn', 'follow', `review failed: ${e.message}`); return null })
+        .then((r) => {
+          const line = r?.say ?? announcement(event)
+          if (line) agent.announce(line)
+        })
+      return
+    }
     const line = announcement(event)
     if (line) agent.announce(line)
   })

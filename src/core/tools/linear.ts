@@ -225,7 +225,7 @@ export function linearTools(client: LinearClient, pending: Map<string, number> =
       description: 'Create a Linear issue. Only when the user asks to add or log a task. Say the new id back.',
       inputSchema: z.object({
         title: z.string().min(1).describe('Short title, written like a task'),
-        description: z.string().optional().describe('Markdown details, if the user gave any'),
+        description: z.string().optional().describe("Markdown details. Always write it: what the user wants in their own words (keep their key phrases), why, which project or folder it concerns, and what finished looks like. A title alone is too thin to act on later."),
         priority: priorityEnum.optional(),
         status: z.string().optional().describe('Column to put it in; default is the team\'s first "todo" column'),
         team: z.string().optional().describe('Team key; default is the first team')

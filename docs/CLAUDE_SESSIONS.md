@@ -151,6 +151,28 @@ recovers the same way.
   `lab:ask-user`, `lab:permissions`, `lab:fence`, `lab:manager`, `lab:auth`, `lab:modes`); results live in
   `lab/claude-sdk/FINDINGS.md`. They only touch `<temp>/voice-agent-lab` (or `LAB_WORKSPACE`).
 
+## Follow-through: what happens when a session finishes
+
+`src/core/claude/followup.ts` (`FollowThrough`), wired in `src/main/index.ts`, reports kept in
+`<userData>/session-reports.json`.
+
+- **Tracked jobs.** `claude_start`, `claude_send`, a runbook's claude step, a card sent from the Linear
+  board and a step sent from the Inbox each record a job: the session, the user's own last words, the
+  brief that was sent and the Linear issue if there is one. Prompts typed straight into a session are
+  not tracked.
+- **Review.** On `finished`, the job's ask, brief, steps already sent and the session's final reply go
+  to one model call (the chat model, or `claude.followUp.model`). It answers `done`, `continue` with the
+  next instruction, or `ask` with one question.
+- **Acting on it.** `continue` is sent only in Carry on mode, under `sessions.followMaxSteps`, and when
+  nothing else is queued behind the finished run; otherwise the step waits as a suggestion. The session
+  sees it marked as coming from the assistant, and is told to stop and ask when a decision is the
+  user's.
+- **Reports.** Every outcome is a report (Inbox view, `claude_reports` tool, a block in the voice prompt
+  for the open ones). A reviewer that fails leaves a plain, unchecked report and the old "X is done"
+  announcement.
+- **Linear.** A job with an issue moves its card (`src/core/linear/jobs.ts`): In Progress at hand-over,
+  the review column when checked and done, a comment either way.
+
 ## Standing helpers: own model, brief file, self-compacting
 
 A session can be a long-lived helper (for example a board manager) rather than a one-off job. `claude_start` takes three optional settings, and `manager.start` takes the same as `model`, `brief` / `briefFile` and `autoCompact`:

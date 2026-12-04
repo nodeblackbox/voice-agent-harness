@@ -36,6 +36,15 @@ suite('console rows', () => {
     expect(describe(ev('turn.length_limit', { cutTools: ['claude_send'], retry: true })).tone).toBe('bad')
   })
 
+  it('follow-through and board events read as what happened', () => {
+    expect(describe(ev('follow.tracked', { session: 'job scraper', from: 'assistant', issue: 'EVI-40' }))).toMatchObject({ title: 'Job handed to job scraper', detail: 'for EVI-40' })
+    expect(describe(ev('follow.review', { session: 'job scraper', verdict: 'continued', headline: 'It planned but built nothing' }))).toMatchObject({ title: 'job scraper stopped short: sent on', detail: 'It planned but built nothing', tone: 'good' })
+    expect(describe(ev('follow.review', { session: 'job scraper', verdict: 'needs_you', headline: 'On a branch' })).tone).toBe('warn')
+    expect(describe(ev('follow.review', { session: 'job scraper', verdict: 'unchecked', error: 'timeout' }))).toMatchObject({ title: 'job scraper finished, not checked', detail: 'timeout', tone: 'bad' })
+    expect(describe(ev('linear.tidy', { looked: 24, moves: 7, sure: 5 }))).toMatchObject({ title: 'Board checked: 7 moves proposed', detail: '24 open issues, 5 sure' })
+    expect(describe(ev('linear.tidy_applied', { applied: 1, failed: 0 }))).toMatchObject({ title: 'Board tidy moved 1 card', tone: 'good' })
+  })
+
   it('chatty events are marked noisy so they hide by default', () => {
     expect(describe(ev('ear.partial', { text: 'you are' })).noisy).toBe(true)
     expect(describe(ev('state', { from: 'idle', to: 'listening', event: 'mic_on' })).noisy).toBe(true)

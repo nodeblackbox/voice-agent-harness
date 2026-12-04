@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { Activity, AlignLeft, Bot, Brain, FolderKanban, MessageSquare, Settings, SquareKanban, SquareTerminal, Workflow, Zap } from 'lucide-react'
+import { Activity, AlignLeft, Bot, Brain, FolderKanban, Inbox, MessageSquare, Settings, SquareKanban, SquareTerminal, Workflow, Zap } from 'lucide-react'
 import { T } from './theme'
 import { useStore, type View } from './state/store'
 import { NavRail, type NavItem } from './components/NavRail'
@@ -15,10 +15,13 @@ import { SettingsView } from './views/SettingsView'
 import { DiagnosticsView } from './views/DiagnosticsView'
 import { ConsoleView } from './views/ConsoleView'
 import { LinearView } from './views/LinearView'
+import { InboxView } from './views/InboxView'
+import { unreadCount, waitingReports } from '@shared/followup'
 import { toggleListening } from './audio/voice'
 
 const NAV: Array<NavItem & { id: View }> = [
   { id: 'chat', icon: MessageSquare, label: 'Chat', blurb: 'Talk or type to the agent' },
+  { id: 'inbox', icon: Inbox, label: 'Inbox', blurb: 'What finished, and what needs you' },
   { id: 'claude', icon: Bot, label: 'Claude Code', blurb: 'Coding sessions working for you' },
   { id: 'prompts', icon: AlignLeft, label: 'Prompts', blurb: 'Styles: how the agent speaks' },
   { id: 'skills', icon: Zap, label: 'Skills', blurb: 'How it handles a kind of task' },
@@ -37,6 +40,8 @@ export default function App() {
   const setView = useStore((s) => s.setView)
   const init = useStore((s) => s.init)
   const claudeWaiting = useStore((s) => s.claudeSessions.filter((x) => x.pending).length)
+  const inboxWaiting = useStore((s) => waitingReports(s.reports).length)
+  const inboxUnread = useStore((s) => unreadCount(s.reports))
 
   useEffect(() => {
     void init()
@@ -63,15 +68,22 @@ export default function App() {
         footer={SETTINGS_ITEM}
         active={view}
         onPick={(id) => setView(id as View)}
-        badge={(id) => id === 'claude' && claudeWaiting > 0 && (
-          <span
-            aria-label={`${claudeWaiting} Claude Code session${claudeWaiting > 1 ? 's' : ''} waiting on you`}
-            className="absolute flex items-center justify-center rounded-full text-[10px] font-semibold"
-            style={{ top: 2, left: 22, minWidth: 15, height: 15, padding: '0 3px', background: T.amber, color: T.bg, pointerEvents: 'none' }}
-          >
-            {claudeWaiting}
-          </span>
-        )}
+        badge={(id) => {
+          // amber: something waits on the user. cyan: reports not looked at yet.
+          const n = id === 'claude' ? claudeWaiting : id === 'inbox' ? inboxWaiting || inboxUnread : 0
+          if (!n) return null
+          const waiting = id === 'claude' || inboxWaiting > 0
+          const label = id === 'claude' ? `${n} Claude Code session${n > 1 ? 's' : ''} waiting on you` : waiting ? `${n} finished job${n > 1 ? 's' : ''} waiting on you` : `${n} unread report${n > 1 ? 's' : ''}`
+          return (
+            <span
+              aria-label={label}
+              className="absolute flex items-center justify-center rounded-full text-[10px] font-semibold"
+              style={{ top: 2, left: 22, minWidth: 15, height: 15, padding: '0 3px', background: waiting ? T.amber : T.cyan, color: T.bg, pointerEvents: 'none' }}
+            >
+              {n}
+            </span>
+          )
+        }}
       />
 
       {!ready ? (
@@ -81,6 +93,7 @@ export default function App() {
       ) : (
         <>
           {view === 'chat' && <ChatView />}
+          {view === 'inbox' && <InboxView />}
           {view === 'claude' && <ClaudeView />}
           {view === 'prompts' && <PromptsView />}
           {view === 'skills' && <SkillsView />}

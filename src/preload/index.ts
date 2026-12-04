@@ -78,7 +78,18 @@ const api: VoiceAgentApi = {
     update: (id, patch) => invoke(IPC.linearUpdate, id, patch),
     create: (input) => invoke(IPC.linearCreate, input),
     comment: (id, body) => invoke(IPC.linearComment, id, body),
-    open: (url) => invoke(IPC.linearOpen, url)
+    open: (url) => invoke(IPC.linearOpen, url),
+    send: (x) => invoke(IPC.linearSend, x),
+    jobs: () => invoke(IPC.linearJobs),
+    tidy: (teamId) => invoke(IPC.linearTidy, teamId),
+    tidyLast: () => invoke(IPC.linearTidyLast),
+    tidyApply: (issues) => invoke(IPC.linearTidyApply, issues)
+  },
+  reports: {
+    list: () => invoke(IPC.reportsList),
+    read: (ids) => invoke(IPC.reportsRead, ids),
+    act: (id, action, text) => invoke(IPC.reportsAct, id, action, text),
+    clear: () => invoke(IPC.reportsClear)
   },
   runbooks: {
     runs: () => invoke(IPC.runbooksRuns),

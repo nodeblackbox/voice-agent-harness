@@ -6,6 +6,12 @@ this is the "why" and the bar each part has to meet.
 
 ## Voice conversation
 
+- **A glow while someone talks.** Low behind the input, subtle, never over the transcript: cyan for the
+  owner, violet for the assistant, swelling with the actual voice; faint while voice mode waits. Off for
+  typed chat. Kept cheap (no blur filters) because this app has frozen the PC before.
+- Private memories (health, money, relationships, family) are not recited unless the owner raises the
+  subject: other people may be in the room.
+
 - **It must answer, every time.** A reply that comes back empty, or a model that fails, is never silent:
   the next model in the chain is tried, and if all fail the user is told in words. A reasoning model that
   spends its budget thinking and writes nothing counts as a failure.
@@ -241,6 +247,19 @@ this is the "why" and the bar each part has to meet.
 
 - More than a handful at once: the limit is on sessions that are open (idle, working, waiting), not on
   the length of the list, and it is a setting (Claude Code view, 1-24, default 8).
+- **A job does not stop at "here is the plan".** When a session finishes a job the assistant handed it, its
+  reply is checked against what the owner asked for, in their own words. Three outcomes: it is done; it
+  stopped short and the next step is obvious, so that step is sent (at most `sessions.followMaxSteps` times
+  per job, default 2); or only the owner can decide, and the question is read out and kept waiting. What
+  is said aloud is the outcome ("stopped short, I've told it to carry on"), not just "done". Never sent
+  without asking: deleting, spending money, publishing, merging into or pushing to a main branch, or
+  anything beyond what was asked.
+- **Nothing finishes unseen.** Every finished run leaves a report in the Inbox (rail, with a count):
+  what was asked, what it did, what happened next. Open questions and suggested next steps sit on top
+  until they are answered, sent or dismissed, there or by voice ("what's waiting for me", "yes, go
+  ahead"). The owner chooses how far it goes by itself: Off, Report (check and report, send nothing), or
+  Carry on (the default).
+- The owner does not want to crack the whip: "then do it, then do it" is the failure this exists to end.
 
 ## Linear board
 
@@ -249,8 +268,20 @@ this is the "why" and the bar each part has to meet.
   description, linked issues and comments, and add an issue to any column.
 - Uses the GraphQL API with LINEAR_API_KEY from .env; the key stays in the main process. Refreshes every
   minute while open (Linear allows 2,500 requests an hour).
-- Later: voice tools over the same client, and possibly Linear's MCP server for the voice model (its
-  60 tools cost about 34K tokens a request, so a curated subset or our own tools).
+- Later: possibly Linear's MCP server for the voice model (its 60 tools cost about 34K tokens a request,
+  so a curated subset or our own tools).
+- **Cards move by themselves.** A card can be sent to a Claude Code session from its panel (an existing
+  session, or a new one in a project folder), or by voice with the issue named. The session gets the
+  whole card. The card goes to In Progress when it is handed over and to In Review when the result has
+  been checked and is done, each with a comment saying who did what; the card shows which session is on
+  it. Nothing is moved to Done automatically: that stays the owner's call.
+- **Tidy.** The board had become a list that never moved, with shipped work still in Todo. "Tidy" (button,
+  or "tidy the board" by voice) checks every open issue against recent commits in the app's and the
+  projects' folders and against the session reports, and proposes moves with a reason and the evidence
+  for each: shipped work to review or done, duplicates merged, work in hand to in progress. Nothing moves
+  until the owner agrees; applied moves leave a comment on the card.
+- An issue made by voice gets a description (their words, why, which project, what finished looks like),
+  not only a title: a title alone could not be handed to a session.
 
 ## Working style
 

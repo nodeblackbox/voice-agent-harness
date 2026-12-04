@@ -13,6 +13,7 @@ Where values apply:
 | `brain`, `speech`, `memory`, `playbooks` | agent core | next turn (`ttsPoolSize`: next launch) |
 | `playback` | renderer | live |
 | `runtime` (rest) | main process | live |
+| `sessions` | main process (follow-through on finished sessions) | live |
 
 Export a profile from Settings → Tuning to get a JSON file with the current values, the diff from
 defaults and (after Phase 3) the last session's p50/p95 latencies. Import merges a profile over the
@@ -171,6 +172,13 @@ roughly $0.00002 a call): the first call of a run 400-460 ms (connection setup, 
 start), then 111-171 ms, also after 20 s idle. In the app the wait added about 150 ms before the reply on a
 typed message. All ten test messages were read as intended (idea, task, question, chat, feedback), most at
 0.94-1.00; "yo, thanks, that was great" was chat at 0.69. The 600 ms timeout leaves room for a slow call.
+
+## Claude Code sessions (`sessions`)
+
+| Key | Default | What it does |
+|---|---|---|
+| `followMaxSteps` | 2 | Most next steps the assistant sends a session for one job when it stopped short. After that the step waits in the Inbox. 0 never sends. |
+| `reviewTimeoutMs` | 40000 | Longest the check of a finished job may take before the session is announced as finished, unchecked. |
 
 ## Runtime and logging (`runtime`)
 

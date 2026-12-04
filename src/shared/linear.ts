@@ -92,6 +92,51 @@ export interface LinearIssuePatch {
   description?: string
 }
 
+export interface TidyMove {
+  issue: string
+  title: string
+  from: string
+  to: string
+  reason: string
+  /** The commit or report that shows it. */
+  evidence?: string
+  /** The evidence names this work unmistakably (false: likely, worth a look first). */
+  sure: boolean
+  duplicateOf?: string
+}
+
+export interface TidyResult {
+  at: number
+  team: string
+  /** Open issues looked at. */
+  looked: number
+  moves: TidyMove[]
+  notes: string
+}
+
+export interface TidyApplied {
+  applied: Array<{ issue: string; to: string }>
+  failed: Array<{ issue: string; error: string }>
+}
+
+/** Hand an issue to a Claude Code session: an existing one, or a new one started for it. */
+export interface LinearSend {
+  issue: string
+  sessionId?: string
+  /** Start a new session with this name instead; `folder`: a project path or workspace folder name (empty: a sandbox). */
+  start?: { name: string; folder?: string }
+  /** Anything to add to the issue's own text. */
+  note?: string
+}
+
+/** An issue a session is working on right now, for the chip on its card. */
+export interface LinearJob {
+  issue: string
+  sessionId: string
+  session: string
+  startedAt: number
+}
+
 /** 0 is "no priority"; 1 is the most urgent. */
 export const PRIORITIES: Array<{ value: number; label: string }> = [
   { value: 1, label: 'Urgent' },

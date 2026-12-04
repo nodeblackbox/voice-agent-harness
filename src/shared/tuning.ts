@@ -150,6 +150,10 @@ export const TUNING = {
     jevTimeoutMs: n(600, 100, 3000, 50, 'core', 'Jev timeout', 'The longest a reply waits for Jev. The question goes out as soon as the message arrives, so most of this overlaps other work; when it runs out the reply goes ahead and Jev-based playbooks do not fire.', { unit: 'ms' }),
     intentMin: n(0.5, 0, 0.95, 0.05, 'core', 'Intent confidence floor', 'Below this confidence the message reads as intent "unsure", which no shipped playbook acts on.', { unit: 'p' })
   },
+  sessions: {
+    followMaxSteps: n(2, 0, 6, 1, 'main', 'Next steps sent per job', 'When a Claude Code session stops short of what you asked, the assistant may send it the obvious next step. This is the most it sends for one job before it stops and leaves the next step in the Inbox for you. 0 never sends.', { unit: 'steps' }),
+    reviewTimeoutMs: n(40000, 5000, 120000, 5000, 'main', 'Review timeout', 'The longest the check of a finished job may take. When it runs out the session is announced as finished, unchecked.', { unit: 'ms' })
+  },
   runtime: {
     idleShutdownMs: n(300000, 0, 3600000, 60000, 'main', 'Ear idle shutdown', 'Unload the ear models after the microphone has been off this long. 0 never unloads. A restart is a full cold load.', { unit: 'ms' }),
     levelEveryFrames: n(3, 1, 30, 1, 'ear', 'Level meter every', 'Frames between VAD level events for the meter (3 = about 10 Hz). Never written to logs.', { unit: 'frames' }),
@@ -173,6 +177,7 @@ export const TUNING_GROUP_INFO: Record<TuningGroup, { label: string; doc: string
   playback: { label: 'Playback', doc: 'Renderer audio scheduling and ducking.' },
   memory: { label: 'Memory injection', doc: 'How much remembered context is put in front of the model each turn.' },
   playbooks: { label: 'Playbooks', doc: 'Thresholds playbook conditions read, and how many playbooks may shape one reply. Applied on the next turn.' },
+  sessions: { label: 'Claude Code sessions', doc: 'How far the assistant carries a job on by itself when a session stops short.' },
   runtime: { label: 'Runtime and logging', doc: 'Process lifecycle and what gets written to disk.' }
 }
 
