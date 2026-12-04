@@ -234,7 +234,7 @@ describe('the action log', () => {
   it("gets the assistant's own direct calls too", async () => {
     const tools = exploreTools({ module: mod, run: async (goal, mayEdit) => ({ status: 'done', answer: `${goal} ${mayEdit}` }) })
     expect(await exec(tools, 'pc_find', { query: 'lemon', path: '', type: 'folder', limit: 5 })).toMatchObject({ matches: [{ path: lemon, type: 'folder' }] })
-    expect(await exec(tools, 'pc_list', { path: '', limit: 60 })).toMatchObject({ approved_folders: [root] })
+    expect(await exec(tools, 'pc_list', { path: '', limit: 60 })).toMatchObject({ approved_folders: [{ path: root }] })
     expect(await exec(tools, 'pc_read', { path: 'Projects/Lemon-AI/README.md', from_line: 2, max_chars: 6000 })).toMatchObject({ text: 'A voice assistant for citrus growers.' })
     expect(await exec(tools, 'pc_grep', { text: 'citrus', path: '', files: '*.md', regex: false, limit: 20 })).toMatchObject({ files_with_matches: 1 })
     expect(await exec(tools, 'pc_read', { path: path.join(tmp, 'outside.txt'), from_line: 1, max_chars: 6000 })).toMatchObject({ error: expect.stringContaining('outside') })

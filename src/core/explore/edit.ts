@@ -44,6 +44,7 @@ export async function editFile(ex: PcExplorer, input: EditInput, opts: { backupD
   const segments = file.toLowerCase().split(/[\\/]/)
   if (segments.includes('.git')) return no("Git's own files are never edited.")
   if (ex.roots().some((r) => r.toLowerCase() === file.toLowerCase())) return no('That is an approved folder, not a file.')
+  if (await ex.readOnly(file)) return no('That folder is approved for reading only, so nothing in it is changed from here.')
 
   let st: fs.Stats
   let data: Buffer

@@ -434,7 +434,9 @@ ${fetchedList.text}`
     explore: {
       backupDir: join(userData, 'pc-edit-backups'),
       log: (a) => appendFile(join(userData, 'logs', 'pc-actions.jsonl'), `${JSON.stringify(a)}
-`, (err) => err && logAt('warn', 'explore', `could not write the action log: ${err.message}`))
+`, (err) => err && logAt('warn', 'explore', `could not write the action log: ${err.message}`)),
+      // a folder approved by asking, or a description: saved like any other change in Settings > PC access
+      save: (next) => emit({ type: 'settings-changed', settings: settings.set({ explore: next }) })
     },
     search: { baseUrl: () => searxng.baseUrl(), ensure: () => searxng.ensure(), configured: () => searxng.configured() },
     ears: {

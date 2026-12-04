@@ -23,12 +23,13 @@ const updateSettings = vi.fn(async (patch: Partial<Settings>) => useStore.setSta
 const show = async () => { await act(async () => { root.render(<PcAccess />) }) }
 const button = (text: string) => [...host.querySelectorAll('button')].find((b) => b.textContent?.includes(text) || b.getAttribute('aria-label')?.includes(text))!
 const type = async (text: string) => {
-  const input = host.querySelector('input')!
+  const input = addField()
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, text)
     input.dispatchEvent(new Event('input', { bubbles: true }))
   })
 }
+const addField = () => host.querySelector('input[placeholder^="D:"]') as HTMLInputElement
 const roots = () => [...host.querySelectorAll('li')].map((li) => li.textContent)
 const saved = () => useStore.getState().settings!.explore
 
@@ -60,7 +61,7 @@ describe('PcAccess', () => {
     expect(check).toHaveBeenCalledWith('d:')
     expect(saved().roots).toEqual(['D:\\Code\\app', 'D:\\'])
     expect(roots()).toEqual(['D:\\Code\\app', 'D:\\'])
-    expect(host.querySelector('input')!.value).toBe('')
+    expect(addField().value).toBe('')
   })
 
   it('says why a folder was not added, and does not add one twice', async () => {
@@ -81,6 +82,25 @@ describe('PcAccess', () => {
     expect(saved().roots).toEqual(['D:\\Code\\app', 'C:\\Users\\sam\\Projects'])
     await act(async () => { button('Remove D:\\Code\\app').click() })
     expect(saved().roots).toEqual(['C:\\Users\\sam\\Projects'])
+  })
+
+  it('shows what each folder is, marks a voice-approved one read-only, and saves a typed description', async () => {
+    const scraper = { path: 'd:\\downloads\\job-scraper\\', about: 'The job scraper project', readOnly: true }
+    useStore.setState({ settings: settings({ roots: ['D:\\Code\\app', 'D:\\Downloads\\job-scraper'], notes: [scraper] }) })
+    await show()
+    const fields = [...host.querySelectorAll('li input')] as HTMLInputElement[]
+    expect(fields.map((f) => f.value)).toEqual(['', 'The job scraper project'])
+    expect(roots()).toEqual(['D:\\Code\\app', 'D:\\Downloads\\job-scraperRead-only'])
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(fields[0]!, '  My   app ')
+      fields[0]!.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await act(async () => { fields[0]!.focus(); fields[0]!.blur() })
+    expect(saved().notes).toEqual([scraper, { path: 'D:\\Code\\app', about: 'My app' }])
+    // removing a folder takes its note with it
+    await act(async () => { button('Remove D:\\Downloads\\job-scraper').click() })
+    expect(saved().roots).toEqual(['D:\\Code\\app'])
+    expect(saved().notes).toEqual([{ path: 'D:\\Code\\app', about: 'My app' }])
   })
 
   it('warns when nothing is approved, and switches access and the helper', async () => {

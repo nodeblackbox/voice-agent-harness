@@ -60,6 +60,8 @@ export function describeInput(name: string, input: unknown): string {
       return str(i.path, 90)
     case 'pc_explore':
       return `${str(i.goal, 100)}${i.may_edit ? ' (may edit)' : ''}`
+    case 'pc_approve_folder':
+      return `${str(i.path, 80)}${i.confirmed ? ' (confirmed)' : ''}`
     case 'claude_start':
       return typeof i.name === 'string' ? `${i.name}${typeof i.task === 'string' && i.task ? ` · ${str(i.task, 70)}` : ''}` : ''
     case 'claude_send':
@@ -182,6 +184,10 @@ export function describeOutput(name: string, output: unknown): { detail?: string
     case 'pc_list': {
       const r = o as { total_folders?: number; total_files?: number; approved_folders?: unknown[] } | undefined
       return { detail: r?.approved_folders ? `${r.approved_folders.length} approved folders` : `${r?.total_folders ?? 0} folders, ${r?.total_files ?? 0} files` }
+    }
+    case 'pc_approve_folder': {
+      const r = o as { status?: string; refused?: string } | undefined
+      return { detail: r?.refused ? 'refused' : r?.status === 'needs_confirmation' ? 'asking first' : (r?.status ?? '').replace(/_/g, ' ') }
     }
     case 'pc_read': {
       const r = o as { lines?: string; kb?: number } | undefined

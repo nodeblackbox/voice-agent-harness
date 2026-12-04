@@ -41,6 +41,8 @@ const REFUSAL = /outside the folders|never read|never opened|credentials|device 
 export function outcomeOf(output: unknown): { outcome: ExploreAction['outcome']; detail: string } {
   const o = (output ?? {}) as Record<string, unknown>
   if (typeof o.refused === 'string') return { outcome: 'refused', detail: clip(o.refused, 200) }
+  if (o.status === 'approved' || o.status === 'described' || o.status === 'already_approved') return { outcome: 'ok', detail: `${o.status.replace('_', ' ')}: ${String(o.folder)}${o.about ? ` (${clip(String(o.about), 80)})` : ''}` }
+  if (o.status === 'needs_confirmation' || o.status === 'not_approved') return { outcome: 'ok', detail: `asked, nothing approved: ${String(o.folder)}` }
   if (typeof o.error === 'string') return { outcome: REFUSAL.test(o.error) ? 'refused' : 'error', detail: clip(o.error, 200) }
   if (o.status === 'edited') return { outcome: 'ok', detail: `replaced ${String(o.replaced)} at line ${String(o.line)}; backup ${String(o.backup)}` }
   if (Array.isArray(o.matches)) return { outcome: 'ok', detail: `${o.matches.length} match${o.matches.length === 1 ? '' : 'es'}${o.incomplete ? ' (stopped early)' : ''}` }
@@ -89,7 +91,7 @@ export function exploreToolSet(ctx: ToolContext): ToolSet {
     }),
     pc_list: tool({
       description:
-        'List what is in a folder on the PC: its sub-folders and its files with sizes and dates. With no path it returns the folders the user approved, which is where to start when you do not know where you may look. Use it to see what a project contains.',
+        'List what is in a folder on the PC: its sub-folders and its files with sizes and dates. With no path it returns the folders the user approved, each with what it is ("about") when that is known: use that for "which folders can you see", "what is each one", and as the place to start when you do not know where you may look. Use it to see what a project contains.',
       inputSchema: z.object({
         path: z.string().default('').describe('Full path of the folder, e.g. "D:\\Projects\\lemon-ai". Empty = show the approved folders.'),
         limit: z.number().int().min(1).max(200).default(60)

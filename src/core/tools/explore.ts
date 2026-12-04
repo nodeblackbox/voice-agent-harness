@@ -1,6 +1,6 @@
 import { tool, type ToolSet } from 'ai'
 import { z } from 'zod'
-import type { ExplorerModule } from '../explore'
+import type { ExplorerModule, FolderApprovals } from '../explore'
 
 export interface ExploreDeps {
   module: ExplorerModule
@@ -9,6 +9,10 @@ export interface ExploreDeps {
    * offered and the assistant chains the read-only tools itself.
    */
   run?: (goal: string, mayEdit: boolean, signal?: AbortSignal) => Promise<unknown>
+  /** Adding a folder to the approved list by asking the user. When absent, pc_approve_folder is not offered. */
+  approvals?: FolderApprovals
+  /** False when no folder is approved yet: then only pc_approve_folder is offered. */
+  read?: boolean
 }
 
 /**
@@ -16,8 +20,25 @@ export interface ExploreDeps {
  * hands a whole goal to the module. Editing and the restricted terminal exist only inside the module's loop.
  */
 export function exploreTools(deps: ExploreDeps): ToolSet {
-  const tools = deps.module.readTools()
-  const run = deps.run
+  const tools = deps.read === false ? {} : deps.module.readTools()
+  const run = deps.read === false ? undefined : deps.run
+  const approvals = deps.approvals
+  if (approvals) {
+    tools.pc_approve_folder = tool({
+      description:
+        'Get a folder added to the folders you may read, or say what an approved folder is. Use it when the user asks you to give yourself access to a folder ("get access to the job scraper folder"), or when a path was refused as outside the approved folders and they want you to read it. Two calls, like every approval: first WITHOUT confirmed: nothing is approved, and you ask the user out loud whether you may read that folder. Only after a clear yes in their next message, call again with confirmed true. The folder is then readable but never editable, and files that hold passwords or keys stay closed. A whole drive cannot be approved this way. On a folder that is already approved, passing about just saves the description (no question needed). To see the list, call pc_list with no path.',
+      inputSchema: z.object({
+        path: z.string().min(1).describe('Full path of the folder, e.g. "D:\\Downloads\\job-scraper"'),
+        about: z.string().max(140).default('').describe('One short line on what the folder is, in plain words ("the job scraper project"). Take it from what the user said; leave empty when you do not know.'),
+        confirmed: z.boolean().default(false).describe('true only after the user said yes to this folder in their latest message')
+      }),
+      execute: async (i) => {
+        const out = approvals.request(i)
+        deps.module.record('pc_approve_folder', `${i.path}${i.confirmed ? '  (confirmed)' : ''}`, out)
+        return out
+      }
+    })
+  }
   if (run) {
     const canEdit = deps.module.canEdit()
     tools.pc_explore = tool({

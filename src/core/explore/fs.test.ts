@@ -134,7 +134,7 @@ describe('list', () => {
   })
 
   it('lists the approved folders when no path is given, and reports a missing one', async () => {
-    expect(await ex.list('')).toMatchObject({ approved_folders: [root, other] })
+    expect(await ex.list('')).toMatchObject({ approved_folders: [{ path: root }, { path: other }] })
     expect(await ex.list(path.join(root, 'nope'))).toEqual({ error: expect.stringContaining('Nothing exists') })
   })
 })
@@ -249,7 +249,7 @@ describe('grep', () => {
 
 describe('helpers', () => {
   it('knows which names hold secrets', () => {
-    for (const n of ['.env', '.env.local', 'extra_keys.env', 'id_rsa', 'server.pem', 'keys.json', 'credentials.json', '.npmrc', 'proxies.txt', 'proxies_ranked.txt']) expect(isSecretName(n), n).toBe(true)
+    for (const n of ['.env', '.env.local', 'extra_keys.env', 'id_rsa', 'server.pem', 'keys.json', 'credentials.json', '.credentials.json', '.secrets.yml', '.npmrc', 'proxies.txt', 'proxies_ranked.txt']) expect(isSecretName(n), n).toBe(true)
     for (const n of ['.env.example', 'environment.ts', 'keyboard.json', 'README.md', 'proxy.ts']) expect(isSecretName(n), n).toBe(false)
   })
 

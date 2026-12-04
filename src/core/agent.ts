@@ -61,7 +61,8 @@ import { diagnosticsTools } from './tools/diagnostics'
 import type { TraceEvent } from './trace'
 import type { LinearClient } from './linear/client'
 import { exploreTools } from './tools/explore'
-import { EXPLORER_MAX_MS, ExplorerModule, type ExploreAction } from './explore'
+import { EXPLORER_MAX_MS, ExplorerModule, FolderApprovals, type ExploreAction } from './explore'
+import { noteFor, samePath } from './explore/roots'
 import { mcpTools, type McpBridge } from './tools/mcp-adapter'
 import { StateMachine } from './turn/state-machine'
 import { TurnRunner } from './turn/runner'
@@ -122,7 +123,12 @@ export interface AgentDeps {
   /** The folder this app's own source code is in, when it runs from source; the active project when none is picked. */
   appDir?: () => string | null
   /** For the explorer module: where a file's copy goes before an edit (no folder, no edits), and the action log. */
-  explore?: { backupDir?: string; log?(a: ExploreAction): void }
+  explore?: {
+    backupDir?: string
+    log?(a: ExploreAction): void
+    /** Write the PC access settings back (a folder approved by asking, a description). Without it no folder can be approved by voice. */
+    save?(next: Settings['explore']): void
+  }
   ears: EarsControl
   /** Local Kokoro voice, the contingency when Edge TTS is unreachable. */
   kokoro?: KokoroBackend
@@ -240,6 +246,7 @@ export class Agent {
   /** Read-only access to the folders approved in Settings > PC access; reads the list fresh on every call. */
   private readonly explorer = new ExplorerModule({
     roots: () => this.deps.settings().explore?.roots ?? [],
+    note: (root) => this.rootNote(root),
     permissions: () => ({ edit: !!this.deps.settings().explore?.edit, terminal: !!this.deps.settings().explore?.terminal }),
     backupDir: () => this.deps.explore?.backupDir,
     log: (a) => this.deps.explore?.log?.(a)
@@ -263,6 +270,18 @@ export class Agent {
   private readonly playbookDeletes = new Map<string, number>()
   /** Linear archives/deletes asked about and not yet confirmed; tools are rebuilt per turn, the yes comes later. */
   private readonly linearConfirms = new Map<string, number>()
+  /** Folders the assistant asked to read and the user has not yet said yes to; like the Linear ones, the yes comes in a later turn. */
+  private readonly approvals = new FolderApprovals({
+    current: () => this.deps.settings().explore,
+    save: (next) => this.deps.explore?.save?.(next),
+    // the yes must come with a later message of the user's than the question; a turn replayed after a cut keeps its message
+    userMessage: () => this.turn?.user?.id ?? null,
+    describe: (root) => this.knownFolder(root),
+    approved: (root, about) => {
+      this.tr('explore.approved', { folder: root, about })
+      this.deps.emit({ type: 'toast', toast: { id: crypto.randomUUID(), kind: 'info', text: `PC access: ${root} approved for reading${about ? ` (${about})` : ''}. Remove it in Settings > PC access.` } })
+    }
+  })
   /** Runbooks fired by a message run here, in the background. */
   readonly runbooks: RunbookRunner
   /** The last cancelled turn, kept until the renderer reports where the cut landed. */
@@ -1863,6 +1882,24 @@ export class Agent {
     return !!s.explore?.enabled && this.explorer.roots().length > 0
   }
 
+  /** What an approved folder is: what was said when it was approved or typed in Settings, else what the app knows of it. */
+  private rootNote(root: string): { about?: string; readOnly?: boolean } {
+    const saved = noteFor(this.deps.settings().explore?.notes, root)
+    return { about: saved?.about || this.knownFolder(root), readOnly: !!saved?.readOnly }
+  }
+
+  /** A folder the app already knows by another name: its own source, a project, the Claude Code workspace, a drive. */
+  private knownFolder(root: string): string | undefined {
+    const app = this.deps.appDir?.()
+    if (app && samePath(app, root)) return "This app's own source code (the voice assistant)"
+    const project = this.deps.store.projects().find((p) => p.path && samePath(p.path, root))
+    if (project) return `Project "${project.name}"${project.description ? `: ${project.description}` : ''}`
+    const ws = this.deps.settings().claude?.workspaceRoot
+    if (ws && samePath(ws, root)) return 'The Claude Code workspace: where its sessions get their folders'
+    if (/^[a-z]:[\\/]?$/i.test(root)) return `The whole ${root[0]!.toUpperCase()} drive`
+    return undefined
+  }
+
   /** pc_explore: hand the goal to the explorer module, on the model this turn runs on. The module has its own caps. */
   private async exploreWith(goal: string, mayEdit: boolean, model: ModelInfo, s: Settings, signal?: AbortSignal): Promise<unknown> {
     let lm
@@ -1962,8 +1999,10 @@ export class Agent {
     )
     if (this.deps.traceEvents) Object.assign(tools, diagnosticsTools({ events: this.deps.traceEvents }))
     if (this.deps.search.configured()) Object.assign(tools, searchTools(this.deps.search))
-    if (this.exploreOn(s)) {
-      Object.assign(tools, exploreTools({ module: this.explorer, run: s.explore.agent ? (goal, mayEdit, signal) => this.exploreWith(goal, mayEdit, model, s, signal) : undefined }))
+    // a folder can be asked for even while none is approved; the read tools need at least one
+    const approvals = s.explore?.enabled && this.deps.explore?.save ? this.approvals : undefined
+    if (this.exploreOn(s) || approvals) {
+      Object.assign(tools, exploreTools({ module: this.explorer, read: this.exploreOn(s), approvals, run: s.explore.agent ? (goal, mayEdit, signal) => this.exploreWith(goal, mayEdit, model, s, signal) : undefined }))
     }
     if (this.deps.mcp.enabled()) Object.assign(tools, mcpTools(this.deps.mcp))
     if (this.claudeOn(s)) {

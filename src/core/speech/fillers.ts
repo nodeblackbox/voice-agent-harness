@@ -73,6 +73,7 @@ export function toolLabel(toolName: string): string {
       pc_read: 'Reading a file',
       pc_grep: 'Searching in files',
       pc_explore: 'Exploring your PC',
+      pc_approve_folder: 'Checking a folder',
       claude_list: 'Listing sessions',
       claude_start: 'Starting a session',
       claude_send: 'Sending to Claude',

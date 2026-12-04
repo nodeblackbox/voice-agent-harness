@@ -717,6 +717,18 @@ export interface ExploreSettings {
   terminal: boolean
   /** Set once the first-run folders (the app's own, the session workspace, project folders) have been added. */
   seeded?: boolean
+  /** What the approved folders are, and which of them may never be edited. A list, so a removed entry really goes (settings patches merge objects). */
+  notes?: ExploreRootNote[]
+}
+
+/** What is known about one approved folder, besides its path. */
+export interface ExploreRootNote {
+  /** The folder as written in `roots`. */
+  path: string
+  /** One line on what the folder is ("the job scraper project"), for the assistant's list and for Settings. */
+  about?: string
+  /** Never edited, whatever the explorer's edit switch says. Set for every folder approved by voice. */
+  readOnly?: boolean
 }
 
 export interface Settings {

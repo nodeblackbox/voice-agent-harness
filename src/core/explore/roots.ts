@@ -1,6 +1,7 @@
 /** The approved-folder list behind Settings > PC access: checking a folder the user adds, and the first-run list. */
 import fs from 'node:fs'
 import path from 'node:path'
+import type { ExploreRootNote } from '@shared/types'
 
 export type RootCheck = { ok: true; path: string } | { ok: false; error: string }
 
@@ -26,6 +27,16 @@ export function within(parent: string, child: string): boolean {
   const [a, b] = process.platform === 'win32' ? [parent.toLowerCase(), child.toLowerCase()] : [parent, child]
   const rel = path.relative(a, b)
   return rel === '' || (rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel))
+}
+
+/** Two ways of writing the same folder (case and a trailing slash aside). */
+export function samePath(a: string, b: string): boolean {
+  return within(a, b) && within(b, a)
+}
+
+/** The note kept for an approved folder, if any. */
+export function noteFor(notes: ExploreRootNote[] | undefined, root: string): ExploreRootNote | undefined {
+  return (notes ?? []).find((n) => typeof n?.path === 'string' && samePath(n.path, root))
 }
 
 /** Add a folder to the list: no duplicates, and a folder already covered by a wider one is not listed twice. */

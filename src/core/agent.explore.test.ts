@@ -1,5 +1,5 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import os, { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ToolSet } from 'ai'
@@ -22,7 +22,7 @@ vi.mock('./turn/runner', () => ({
 import { DEFAULT_SETTINGS } from '../main/services/settings'
 import { Agent } from './agent'
 import { MemoryStore } from './memory/store'
-import type { Settings } from '@shared/types'
+import type { AgentEvent, Settings } from '@shared/types'
 
 let dir: string
 let store: MemoryStore
@@ -43,7 +43,7 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true })
 })
 
-const agentWith = (current: () => Settings, appDir: string | null = null) =>
+const agentWith = (current: () => Settings, appDir: string | null = null, more: Partial<ConstructorParameters<typeof Agent>[0]> = {}) =>
   new Agent({
     store,
     settings: current,
@@ -58,7 +58,8 @@ const agentWith = (current: () => Settings, appDir: string | null = null) =>
     emitAudio: () => undefined,
     cancelAudio: () => undefined,
     log: () => undefined,
-    trace: () => undefined
+    trace: () => undefined,
+    ...more
   })
 
 const turn = async (agent: Agent, text: string) => {
@@ -116,6 +117,68 @@ describe('Agent: PC tools', () => {
     // the owner removes the folder in Settings: the same tool objects stop reading it at once
     settings = explore({ roots: [join(dir, 'elsewhere')] })
     expect(await exec(t.tools, 'pc_read', { path: join(allowed, 'Lemon-AI', 'README.md'), from_line: 1, max_chars: 6000 })).toEqual({ error: expect.stringContaining('outside the folders') })
+  })
+})
+
+describe('Agent: approving a folder by asking', () => {
+  let settings: Settings
+  let events: AgentEvent[]
+  let scraper: string
+  const asking = (appDir: string | null = null) =>
+    agentWith(() => settings, appDir, { explore: { save: (next) => (settings = { ...settings, explore: next }) }, emit: (e) => events.push(e) })
+  const approve = (t: { tools: ToolSet }, confirmed: boolean, about = 'The job scraper project') => exec(t.tools, 'pc_approve_folder', { path: scraper, about, confirmed })
+
+  beforeEach(() => {
+    // the temp folder sits in the real AppData, which is never approved by asking: give the test a home elsewhere
+    vi.spyOn(os, 'homedir').mockReturnValue(join(dir, 'home'))
+    settings = explore({ roots: [allowed] })
+    events = []
+    scraper = join(dir, 'job-scraper')
+    mkdirSync(scraper)
+    writeFileSync(join(scraper, 'README.md'), '# Job scraper')
+    writeFileSync(join(scraper, '.env'), 'PASSWORD=hunter2')
+  })
+  afterEach(() => vi.restoreAllMocks())
+
+  it('offers the tool with its rule, and asks before anything is approved', async () => {
+    const t = await turn(asking(), 'give yourself access to the job scraper folder')
+    expect(pcTools(t)).toEqual(['pc_find', 'pc_list', 'pc_read', 'pc_grep', 'pc_approve_folder', 'pc_explore'])
+    expect(t.system.stable).toContain('call pc_approve_folder without confirmed, ask out loud')
+    expect(t.system.stable).not.toContain('{pc_refused}')
+    expect(await exec(t.tools, 'pc_read', { path: join(scraper, 'README.md'), from_line: 1, max_chars: 6000 })).toEqual({ error: expect.stringContaining('outside the folders') })
+    expect(await approve(t, false)).toMatchObject({ status: 'needs_confirmation', folder: scraper })
+    // a yes in the same reply is the assistant answering for the user
+    expect(await approve(t, true)).toMatchObject({ status: 'not_approved' })
+    expect(settings.explore.roots).toEqual([allowed])
+    expect(events.filter((e) => e.type === 'toast')).toEqual([])
+  })
+
+  it('adds the folder after the user answers, read-only and described, and lists it with the others', async () => {
+    const agent = asking(allowed)
+    await approve(await turn(agent, 'give yourself access to the job scraper folder'), false)
+    const t = await turn(agent, 'yes, go ahead')
+    expect(await approve(t, true)).toMatchObject({ status: 'approved', folder: scraper, read_only: true })
+    expect(settings.explore.roots).toEqual([allowed, scraper])
+    expect(settings.explore.notes).toEqual([{ path: scraper, about: 'The job scraper project', readOnly: true }])
+    expect(events.filter((e) => e.type === 'toast')).toMatchObject([{ toast: { kind: 'info', text: expect.stringContaining(scraper) } }])
+    // the same tools read it at once, and still not its secrets
+    expect(await exec(t.tools, 'pc_read', { path: join(scraper, 'README.md'), from_line: 1, max_chars: 6000 })).toMatchObject({ text: '# Job scraper' })
+    expect(await exec(t.tools, 'pc_read', { path: join(scraper, '.env'), from_line: 1, max_chars: 6000 })).toEqual({ error: expect.stringContaining('never read') })
+    // "which folders can you see, and what is each": the app's own folder is described without anyone typing it
+    expect(await exec(t.tools, 'pc_list', { path: '', limit: 60 })).toMatchObject({
+      approved_folders: [
+        { path: allowed, about: expect.stringContaining("This app's own source code") },
+        { path: scraper, about: 'The job scraper project', read_only: true }
+      ]
+    })
+  })
+
+  it('can be asked for a first folder while none is approved, and is not offered without a way to save', async () => {
+    settings = explore({ roots: [] })
+    expect(pcTools(await turn(asking(), 'hi'))).toEqual(['pc_approve_folder'])
+    settings = explore({ roots: [], enabled: false })
+    expect(pcTools(await turn(asking(), 'hi'))).toEqual([])
+    expect(pcTools(await turn(agentWith(() => explore({ roots: [allowed] })), 'hi'))).not.toContain('pc_approve_folder')
   })
 })
 

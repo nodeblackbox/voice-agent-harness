@@ -23,6 +23,22 @@ export interface ExplorerOptions {
   budgetMs?: number
   /** Folders one find or grep may open. */
   maxDirs?: number
+  /** What is known about an approved folder: what it is, and whether it may never be edited. */
+  note?: (root: string) => RootNote | undefined
+}
+
+export interface RootNote {
+  about?: string
+  readOnly?: boolean
+}
+
+/** One approved folder as the assistant sees it in the list. */
+export interface ApprovedFolder {
+  path: string
+  /** What the folder is, when anyone said. */
+  about?: string
+  /** True when nothing in it may be edited, whatever the edit switch says. */
+  read_only?: boolean
 }
 
 export interface Entry {
@@ -47,7 +63,7 @@ const SECRET_FILES = [
   /\.env$/i,
   /\.(pem|key|pfx|p12|ppk|kdbx|keystore|jks|asc|gpg)$/i,
   /^id_(rsa|dsa|ecdsa|ed25519)/i,
-  /^(keys?|credentials?|secrets?|tokens?|passwords?)\.(json|ya?ml|toml|txt|ini|csv|xml)$/i,
+  /^\.?(keys?|credentials?|secrets?|tokens?|passwords?)\.(json|ya?ml|toml|txt|ini|csv|xml)$/i,
   /^\.(npmrc|netrc|pypirc|git-credentials|htpasswd|pgpass)$/i,
   /^prox(y|ies)[\w.-]*\.(txt|csv|json)$/i,
   /^(login data|cookies|wallet\.dat)$/i
@@ -58,6 +74,11 @@ const BINARY_EXT = new Set([
   'pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'onnx', 'pt', 'pth', 'safetensors', 'gguf', 'ckpt', 'npy', 'npz', 'parquet', 'sqlite', 'db',
   'ttf', 'otf', 'woff', 'woff2', 'eot'
 ])
+
+/** True for a folder name whose contents are credentials (.ssh, .aws…); nothing inside is ever read. */
+export function isSecretDir(name: string): boolean {
+  return SECRET_DIRS.has(name.toLowerCase())
+}
 
 /** True for a file name that usually holds secrets; such files are never opened. */
 export function isSecretName(name: string): boolean {
@@ -142,6 +163,7 @@ export class PcExplorer {
   private readonly real: (p: string) => Promise<string>
   private readonly budgetMs: number
   private readonly maxDirs: number
+  private readonly noteOf: (root: string) => RootNote | undefined
 
   constructor(
     private readonly rootsOf: () => string[],
@@ -150,6 +172,23 @@ export class PcExplorer {
     this.real = opts.realpath ?? canonical
     this.budgetMs = opts.budgetMs ?? 8000
     this.maxDirs = opts.maxDirs ?? 20000
+    this.noteOf = opts.note ?? (() => undefined)
+  }
+
+  /** The approved folders with what each one is: what the assistant reads out when asked where it may look. */
+  folders(): ApprovedFolder[] {
+    return this.roots().map((r) => {
+      const n = this.noteOf(r)
+      return { path: r, ...(n?.about ? { about: n.about } : {}), ...(n?.readOnly ? { read_only: true } : {}) }
+    })
+  }
+
+  /** True when a resolved path lies in an approved folder that may never be edited. */
+  async readOnly(resolved: string): Promise<boolean> {
+    for (const r of this.roots()) {
+      if (this.noteOf(r)?.readOnly && inside(await this.realOf(r), resolved)) return true
+    }
+    return false
   }
 
   /** The approved folders as written in Settings: absolute ones only, duplicates dropped. */
@@ -217,7 +256,10 @@ export class PcExplorer {
 
   /** What is in a folder: sub-folders and files by name, capped. With no path, the approved folders themselves. */
   async list(input: string | undefined, limit = 60): Promise<Record<string, unknown>> {
-    if (!cleanInput(input ?? '')) return { approved_folders: this.roots(), note: this.roots().length ? 'Pass one of these (or a folder inside one) as path.' : 'None yet: the user adds them in Settings > PC access.' }
+    if (!cleanInput(input ?? '')) {
+      const folders = this.folders()
+      return { approved_folders: folders, note: folders.length ? 'Pass one of these paths (or a folder inside one) as path. "about" says what the folder is.' : 'None yet: the user adds them in Settings > PC access.' }
+    }
     const at = await this.resolve(input!)
     if (!at.ok) return { error: at.error }
     let dirents: fs.Dirent[]
