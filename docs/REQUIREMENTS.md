@@ -37,6 +37,11 @@ this is the "why" and the bar each part has to meet.
 - Replies are written to be heard and laid out to be read: separate parts get their own paragraphs (also between
   the steps of a reply that used tools), and three or more items become a short list in the chat that the voice
   reads as a list without saying the dashes. No headings, bold or tables in the spoken styles.
+- A turn of the assistant reads as three separate parts, top to bottom: its **thinking** (open while it thinks,
+  folded to one line once it speaks), the **steps** it took as one block (a row each: what, on what, how it went),
+  and the **reply**. In the reply, list items get their own indent and a closing question is set apart as the thing
+  to answer. A step that handed a task to a Claude Code session opens to show exactly what was sent: the written
+  brief and the owner's own words.
 
 ## Switching voices (TTS engines)
 

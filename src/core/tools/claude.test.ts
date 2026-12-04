@@ -182,7 +182,7 @@ describe('claude prompt context', () => {
 })
 
 describe('claude tools: handoff brief', () => {
-  function withHandoff(handoff: (task: string, s: any, isNew: boolean) => Promise<string>) {
+  function withHandoff(handoff: (task: string, s: any, isNew: boolean, callId?: string) => Promise<string>) {
     const prompts: string[] = []
     const m = new ClaudeSessionManager({
       sdk: (o) => {
@@ -216,6 +216,21 @@ describe('claude tools: handoff brief', () => {
     expect(await call('claude_send', { session: 'S', prompt: 'add tests' })).toMatchObject({ status: 'sending' })
     await flush()
     expect(prompts).toEqual(['add tests'])
+  })
+
+  it('tells the writer which call the brief is for, so the chat can show what was sent under that step', async () => {
+    const ids: Array<string | undefined> = []
+    const { call } = withHandoff(async (task, _s, _isNew, callId) => { ids.push(callId); return task })
+    await call('claude_start', { name: 'S', task: 'make a start' })
+    await call('claude_send', { session: 'S', prompt: 'add tests' })
+    expect(ids).toEqual(['t', 't'])
+  })
+
+  it('with a writer the model is asked for a short task, not a full brief', () => {
+    const on = claudeTools(setup().m, { handoff: async (t) => t }) as unknown as Record<string, { inputSchema: { shape: Record<string, { description?: string }> } }>
+    const off = claudeTools(setup().m) as unknown as typeof on
+    expect(on.claude_send!.inputSchema.shape.prompt!.description).toContain('In a sentence or two')
+    expect(off.claude_send!.inputSchema.shape.prompt!.description).toContain('self-contained')
   })
 
   it('without a writer, tasks go straight through as before', async () => {

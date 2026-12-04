@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { wordDiff } from './ToolPill'
+import { wordDiff } from './Steps'
 
 describe('wordDiff', () => {
   it('marks appended words as added and keeps the rest', () => {

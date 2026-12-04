@@ -74,21 +74,6 @@ function mergeAdjacent(spans: Span[]): Span[] {
   return out
 }
 
-/**
- * How reply text is shown: a line starting "- " or "* " becomes a bullet, and bold stars are dropped (the chat
- * draws plain text). Works on consecutive pieces of one reply: `atLineStart` says whether the piece before ended
- * a line, so a bullet split across two highlight spans still turns into one.
- */
-export function displayText(piece: string, atLineStart: boolean): string {
-  let out = piece.replace(/\*\*([^*\n]+)\*\*/g, '$1')
-  // "(?=\S|$)": the highlight can start right after the marker, leaving "- " at the end of the piece before
-  out = out.replace(/(^|\n)([ \t]*)[-*] (?=\S|$)/g, (m, nl: string, indent: string, offset: number) => (offset === 0 && nl === '' && !atLineStart ? m : `${nl}${indent}•  `))
-  return out
-}
-
-/** Whether a piece ends a line (the next piece starts on a new one). */
-export const endsLine = (piece: string): boolean => /\n[ \t]*$/.test(piece)
-
 /** After an interruption: the heard prefix and the never-played remainder. */
 export function splitInterrupted(text: string, spokenText: string | undefined, unspokenText: string | undefined): { heard: string; rest: string } | null {
   if (!text) return null
@@ -102,3 +87,76 @@ export function splitInterrupted(text: string, spokenText: string | undefined, u
   if (i >= 0) return { heard: n.slice(0, i), rest: n.slice(i) }
   return null
 }
+
+/** One block of a reply as it is laid out in the chat. Offsets point into the reply text (a list item's start is after its marker). */
+export interface ReplyBlock {
+  /** p: a paragraph. li: one item of a list. ask: the closing question, set apart because it is what the user has to answer. */
+  kind: 'p' | 'li' | 'ask'
+  start: number
+  end: number
+}
+
+const LIST_LINE = /^[ \t]*[-*•][ \t]+(?=\S)/
+/** A closing question longer than this is a paragraph that happens to end in a question mark. */
+const ASK_MAX_CHARS = 320
+
+/**
+ * A reply as blocks: paragraphs (split at blank lines), list items (lines starting "- ") and, once the reply is
+ * `done`, its closing question when it has other parts before it. The text itself is not changed, so the
+ * spoken-sentence highlight can be laid over the blocks by offset.
+ */
+export function replyBlocks(text: string, done: boolean): ReplyBlock[] {
+  const blocks: ReplyBlock[] = []
+  let para: { start: number; end: number } | null = null
+  const flush = (): void => {
+    if (para && text.slice(para.start, para.end).trim()) blocks.push({ kind: 'p', start: para.start, end: para.end })
+    para = null
+  }
+  let at = 0
+  for (const line of text.split('\n')) {
+    const start = at
+    const end = at + line.length
+    at = end + 1
+    const marker = LIST_LINE.exec(line)
+    if (!line.trim()) flush()
+    else if (marker) {
+      flush()
+      blocks.push({ kind: 'li', start: start + marker[0].length, end: start + line.trimEnd().length })
+    } else if (para) para.end = start + line.trimEnd().length
+    else {
+      const lead = line.length - line.trimStart().length
+      para = { start: start + lead, end: start + line.trimEnd().length }
+    }
+  }
+  flush()
+  const last = blocks.at(-1)
+  if (done && last && last.kind === 'p' && blocks.length > 1 && last.end - last.start <= ASK_MAX_CHARS && /\?["'”’)]*$/.test(text.slice(last.start, last.end))) last.kind = 'ask'
+  return blocks
+}
+
+/** A stretch of reply text in one state, by offset. `unspoken` was generated but never played (the user cut in). */
+export interface ReplySeg {
+  start: number
+  end: number
+  state: SpanState | 'unspoken'
+}
+
+/** Spans laid end to end as offsets into the text they were cut from. */
+export function spanOffsets(spans: Span[]): ReplySeg[] {
+  let at = 0
+  return spans.map((s) => ({ start: at, end: (at += s.text.length), state: s.state }))
+}
+
+/** The parts of `segs` inside one block, clipped to it. */
+export function segsIn(segs: ReplySeg[], b: { start: number; end: number }): ReplySeg[] {
+  const out: ReplySeg[] = []
+  for (const s of segs) {
+    const start = Math.max(s.start, b.start)
+    const end = Math.min(s.end, b.end)
+    if (end > start) out.push({ start, end, state: s.state })
+  }
+  return out
+}
+
+/** Bold stars are dropped: the chat draws plain text. */
+export const plainInline = (piece: string): string => piece.replace(/\*\*([^*\n]+)\*\*/g, '$1')

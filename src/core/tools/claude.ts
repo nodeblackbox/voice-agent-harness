@@ -66,7 +66,7 @@ export interface ClaudeToolOptions {
    * Turn a task into a full brief from the recent conversation (see core/claude/handoff). When set, tasks are
    * sent once the brief is written, a few seconds later, so the voice reply is not held up.
    */
-  handoff?: (task: string, s: CcSession, isNew: boolean) => Promise<string>
+  handoff?: (task: string, s: CcSession, isNew: boolean, callId?: string) => Promise<string>
 }
 
 export function claudeTools(m: ClaudeSessionManager, opts: ClaudeToolOptions = {}): ToolSet {
@@ -76,9 +76,9 @@ export function claudeTools(m: ClaudeSessionManager, opts: ClaudeToolOptions = {
     ? 'In a sentence or two: what to do and what matters most. The app writes the full brief from this conversation and adds the user\'s own words.'
     : 'Full, self-contained, written as a clear brief.'
   /** Send `task` to a session, through the brief writer when it is on. Returns whether it went through the writer. */
-  const deliver = (s: CcSession, task: string, isNew: boolean, now = false): boolean => {
+  const deliver = (s: CcSession, task: string, isNew: boolean, now = false, callId?: string): boolean => {
     if (!opts.handoff) return false
-    void opts.handoff(task, s, isNew).then(
+    void opts.handoff(task, s, isNew, callId).then(
       (text) => { m.send(s.id, text || task, { now }) },
       () => { m.send(s.id, task, { now }) }
     )
@@ -113,13 +113,13 @@ export function claudeTools(m: ClaudeSessionManager, opts: ClaudeToolOptions = {
           .default([])
           .describe('Further sessions to start in the same go, each with its own name, task and optional folder.')
       }),
-      execute: async ({ name, task, folder, mode, model, effort, also_folders, brief: standing, auto_compact, more }) => {
+      execute: async ({ name, task, folder, mode, model, effort, also_folders, brief: standing, auto_compact, more }, call) => {
         const results = [{ name, task, folder }, ...(more ?? [])].map((s) => {
           const viaBrief = !!opts.handoff && !!s.task?.trim()
           const r = m.start(s.name, viaBrief ? undefined : s.task || undefined, {
             folder: s.folder || undefined, mode: mode || undefined, model: model || undefined, effort: (effort || undefined) as CcEffort | undefined, folders: also_folders?.length ? also_folders : undefined, brief: standing || undefined, autoCompact: auto_compact || undefined
           })
-          if (r.ok && viaBrief) deliver(r.session, s.task, true)
+          if (r.ok && viaBrief) deliver(r.session, s.task, true, false, call?.toolCallId)
           return r.ok
             ? { status: 'started', session: brief(r.session, m), ...(viaBrief ? { task: 'writing its full brief from this conversation; it starts work in a few seconds' } : {}) }
             : { status: 'failed', name: s.name, error: r.error }
@@ -136,7 +136,7 @@ export function claudeTools(m: ClaudeSessionManager, opts: ClaudeToolOptions = {
         prompt: z.string().min(1).describe(`The instruction. ${taskHint}`),
         mode: z.enum(['queue', 'now']).default('queue')
       }),
-      execute: async ({ session, prompt, mode }) => {
+      execute: async ({ session, prompt, mode }, call) => {
         const sendTo = (s: CcSession) => {
           const r = m.send(s.id, prompt, { now: mode === 'now' })
           return r.ok ? { status: r.queued ? 'queued' : mode === 'now' ? 'redirecting' : 'sent', session: s.name } : { status: 'failed', session: s.name, error: r.error }
@@ -147,7 +147,7 @@ export function claudeTools(m: ClaudeSessionManager, opts: ClaudeToolOptions = {
         }
         const f = find(session)
         if (!f.ok) return { status: 'failed', error: f.error }
-        if (deliver(f.session, prompt, false, mode === 'now')) return { status: 'sending', session: f.session.name, note: 'writing the full instruction from this conversation; it goes in a few seconds' }
+        if (deliver(f.session, prompt, false, mode === 'now', call?.toolCallId)) return { status: 'sending', session: f.session.name, note: 'writing the full instruction from this conversation; it goes in a few seconds' }
         return sendTo(f.session)
       }
     }),

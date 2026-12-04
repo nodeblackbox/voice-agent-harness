@@ -1775,7 +1775,7 @@ export class Agent {
    * The full brief for a Claude Code session: the voice model's task plus the recent conversation, rewritten by the
    * handoff model (Settings, else this turn's model). Falls back to the task as it was on any failure.
    */
-  private async handoffBrief(task: string, cs: CcSession, isNew: boolean, turnModel: ModelInfo, s: Settings): Promise<string> {
+  private async handoffBrief(task: string, cs: CcSession, isNew: boolean, turnModel: ModelInfo, s: Settings, callId?: string): Promise<string> {
     const h = { ...DEFAULT_HANDOFF, ...(s.claude.handoff ?? {}) }
     const model = (h.model && findModel(h.model)) || turnModel
     const turns = this.messages
@@ -1795,6 +1795,12 @@ export class Agent {
       }
     )
     this.tr('claude.handoff', { session: cs.name, model: model.id, ms: Date.now() - t0, rewritten: r.rewritten, taskChars: task.length, briefChars: r.text.length, turns: turns.length, inputTokens, outputTokens, ...(r.error ? { error: r.error } : {}) })
+    // the step in the chat shows what the session was actually handed
+    const step = callId ? this.messages.find((m) => m.id === callId && m.role === 'tool') : undefined
+    if (step?.tool) {
+      step.tool.briefs = [...(step.tool.briefs ?? []), { session: cs.name, text: r.text }]
+      this.upsert(step)
+    }
     return r.text
   }
 
@@ -1908,7 +1914,7 @@ export class Agent {
     if (this.deps.mcp.enabled()) Object.assign(tools, mcpTools(this.deps.mcp))
     if (this.claudeOn(s)) {
       const h = { ...DEFAULT_HANDOFF, ...(s.claude.handoff ?? {}) }
-      Object.assign(tools, claudeTools(this.deps.claude!, h.enabled ? { handoff: (task, cs, isNew) => this.handoffBrief(task, cs, isNew, model, s) } : {}))
+      Object.assign(tools, claudeTools(this.deps.claude!, h.enabled ? { handoff: (task, cs, isNew, callId) => this.handoffBrief(task, cs, isNew, model, s, callId) } : {}))
     }
     if (this.deps.diagrams) Object.assign(tools, diagramTools(this.deps.diagrams, () => this.sessionId))
     if (this.deps.linear?.configured) Object.assign(tools, linearTools(this.deps.linear, this.linearConfirms))

@@ -85,6 +85,8 @@ export interface ToolActivity {
   diff?: { before: string; after: string }
   /** The diagram this call drew or changed, and the version it produced: the chat shows it under the pill. */
   diagram?: { id: string; version: number }
+  /** What a Claude Code session was actually handed by this call: the written brief with the user's own words under it. */
+  briefs?: Array<{ session: string; text: string }>
 }
 
 export interface TurnMetrics {

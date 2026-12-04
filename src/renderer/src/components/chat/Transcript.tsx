@@ -1,15 +1,16 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Brain, Check, Copy, Keyboard, Mic, Play, Scissors, Square, Volume2, Workflow, ListChecks, X, Zap } from 'lucide-react'
+import { Brain, Check, Copy, Keyboard, Mic, Play, Square, Volume2, Workflow, ListChecks, X, Zap } from 'lucide-react'
 import type { ChatMessage, PlaybookFiring, UserTiming } from '@shared/types'
 import { T } from '../../theme'
 import { useStore } from '../../state/store'
 import { VoiceBars } from '../VoiceBars'
-import { ToolPill } from './ToolPill'
+import { StepList } from './Steps'
+import { Thinking } from './Thinking'
+import { ReplyBody } from './Reply'
 import { DiagramCard, InlineDiagram } from '../diagram/DiagramCard'
 import { splitFences } from '@shared/diagram'
 import { fmtUsd } from '@shared/pricing'
 import { formatTokens, usageTitle } from '../../lib/format'
-import { displayText, endsLine, splitBySentences, splitInterrupted } from '../../lib/spoken'
 
 /**
  * Only this many of the newest messages are mounted. A long session has hundreds of bubbles, and
@@ -138,155 +139,143 @@ const UserBubble = memo(function UserBubble({ m, gapMs }: { m: ChatMessage; gapM
   )
 })
 
-/**
- * Reply text with the sentence being spoken highlighted, spoken ones plain, upcoming ones dimmed.
- * Subscriptions are scoped to this turn so a bubble that is not playing never re-renders when
- * another one does.
- */
-function ReplyText({ m }: { m: ChatMessage }) {
-  const live = useStore((s) => (s.speaking && s.speaking.turnId === m.turnId ? s.speaking.seq : null))
-  const chunks = useStore((s) => s.chunkTexts[m.turnId])
-  const spans = useMemo(() => (m.text && !m.interrupted ? splitBySentences(m.text, chunks ?? [], live) : null), [m.text, m.interrupted, chunks, live])
-  if (!m.text) return m.streaming ? <span style={{ color: T.text3 }}>…</span> : null
-
-  if (m.interrupted) {
-    const split = splitInterrupted(m.text, m.spokenText, m.unspokenText)
-    if (split) {
-      return (
-        <>
-          {split.heard}
-          <span title="you cut in here" style={{ color: T.amber, margin: '0 4px', verticalAlign: 'middle', display: 'inline-flex' }}>
-            <Scissors size={11} />
-          </span>
-          <span style={{ color: T.text3 }} title="generated but never spoken">
-            {split.rest}
-          </span>
-        </>
-      )
-    }
-    return <>{m.text}</>
-  }
-
-  if (!spans || (spans.length === 1 && spans[0]!.state === 'plain')) return <>{displayText(m.text, true)}</>
-  let lineStart = true
-  return (
-    <>
-      {spans.map((s, i) => {
-        const shown = displayText(s.text, lineStart)
-        lineStart = endsLine(s.text)
-        if (s.state === 'current') {
-          return (
-            <span key={i} style={{ color: T.text, background: T.cyanTint, boxShadow: `inset 3px 0 0 ${T.cyan}`, paddingLeft: 4, marginLeft: -4, borderRadius: 3 }}>
-              {shown}
-            </span>
-          )
-        }
-        return (
-          <span key={i} style={{ color: s.state === 'upcoming' ? T.text3 : T.text }}>
-            {shown}
-          </span>
-        )
-      })}
-    </>
-  )
+/** One turn of the assistant: what it thought, what it did, what it said. `tools` are that turn's steps in order. */
+export interface AssistantTurnItem {
+  key: string
+  assistant?: ChatMessage
+  tools: ChatMessage[]
 }
 
-const AssistantBubble = memo(function AssistantBubble({
-  m,
-  speaking,
-  onSpeak,
-  onStop
-}: {
-  m: ChatMessage
-  speaking: boolean
-  onSpeak: (id: string) => void
-  onStop: () => void
-}) {
-  const [copied, setCopied] = useState(false)
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(m.text)
-    } catch {
-      // clipboard blocked
+/**
+ * The assistant's side of a turn, in three separate parts: its thinking (folded once the words start), the steps it
+ * took as one block, and the reply itself. Diagrams it drew keep the full width under the steps.
+ */
+const AssistantTurn = memo(
+  function AssistantTurn({ turn, speaking, onSpeak, onStop }: { turn: AssistantTurnItem; speaking: boolean; onSpeak: (id: string) => void; onStop: () => void }) {
+    const m = turn.assistant
+    const thinkingReason = useStore((s) => (m?.streaming ? s.thinkingReason : null))
+    const [copied, setCopied] = useState(false)
+    const copy = async () => {
+      try {
+        await navigator.clipboard.writeText(m?.text ?? '')
+      } catch {
+        // clipboard blocked
+      }
+      setCopied(true)
+      setTimeout(() => setCopied(false), 1200)
     }
-    setCopied(true)
-    setTimeout(() => setCopied(false), 1200)
+    const interruptedTitle = m?.interrupted ? `heard: "${m.spokenText ?? ''}"\nnot heard: "${m.unspokenText ?? ''}"` : undefined
+    // Mermaid written straight into the reply is drawn under it, not left as a block of code
+    const parts = useMemo(() => splitFences(m?.text ?? '', !!m?.streaming), [m?.text, m?.streaming])
+    const shown = m && parts.text !== m.text ? { ...m, text: parts.text } : m
+    const steps = useMemo(() => turn.tools.filter((t) => t.tool).map((t) => ({ id: t.id, tool: t.tool! })), [turn.tools])
+    const drawn = turn.tools.filter((t) => t.tool?.diagram)
+    // before its first word a reply is the thinking above it or the steps under way, not an empty bubble
+    const bubble = !!shown && (!!shown.text || (!!shown.streaming && !shown.thinking && !steps.length))
+    return (
+      <div className="flex flex-col gap-2.5" data-turn={turn.key}>
+        {m?.thinking && <Thinking text={m.thinking} ms={m.thinkingMs} live={!!m.streaming && !m.text} reason={thinkingReason} />}
+        <StepList steps={steps} />
+        {drawn.map((t) => (
+          <DiagramCard key={t.id} id={t.tool!.diagram!.id} version={t.tool!.diagram!.version} />
+        ))}
+        {bubble && shown && (
+          <div className="self-start flex flex-col gap-1.5 va-fade" style={{ maxWidth: '78%', minWidth: 0 }}>
+            <div
+              className="px-4 py-3 text-sm"
+              style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: '16px 16px 16px 4px', lineHeight: 1.6, wordBreak: 'break-word' }}
+            >
+              <ReplyBody m={shown} />
+            </div>
+            {!!shown.text && m && (
+              <div className="flex items-center gap-1 pl-1">
+                <button
+                  aria-label={speaking ? 'Stop' : 'Read aloud'}
+                  onClick={speaking ? onStop : () => onSpeak(m.id)}
+                  className="flex items-center gap-1.5 rounded-md px-1.5 py-1 text-xs"
+                  style={{ color: speaking ? T.cyan : T.text3, background: 'transparent', border: 'none', cursor: 'pointer' }}
+                >
+                  {speaking ? <VoiceBars source="output" color={T.cyan} h={12} /> : <Volume2 size={13} />}
+                  {speaking && <span>tap to stop</span>}
+                </button>
+                <button
+                  aria-label="Copy"
+                  onClick={() => void copy()}
+                  className="flex items-center gap-1.5 rounded-md px-1.5 py-1 text-xs"
+                  style={{ color: copied ? T.green : T.text3, background: 'transparent', border: 'none', cursor: 'pointer' }}
+                >
+                  {copied ? <Check size={13} /> : <Copy size={13} />}
+                  {copied && <span>copied</span>}
+                </button>
+                {m.interrupted && (
+                  <span className="inline-flex items-center gap-1 text-xs rounded px-1.5 py-0.5 ml-1" style={{ color: T.amber, background: T.amberTint }} title={interruptedTitle}>
+                    <Square size={9} /> interrupted
+                  </span>
+                )}
+                {!m.interrupted && (m.resumeCount ?? 0) > 0 && (
+                  <span className="inline-flex items-center gap-1 text-xs rounded px-1.5 py-0.5 ml-1" style={{ color: T.cyan, background: T.cyanTint }} title="replayed from the cut sentence after an interruption">
+                    <Play size={9} /> resumed{(m.resumeCount ?? 0) > 1 ? ` ×${m.resumeCount}` : ''}
+                  </span>
+                )}
+                {(m.metrics?.speechEndToAudioMs ?? m.metrics?.ttfaMs) !== undefined && (
+                  <span
+                    className="text-xs ml-1"
+                    style={{ color: T.text3, fontFamily: T.mono }}
+                    title={m.metrics?.speechEndToAudioMs !== undefined ? 'end of your speech to first audio' : 'time to first audio'}
+                  >
+                    {Math.round((m.metrics?.speechEndToAudioMs ?? m.metrics?.ttfaMs)!)}ms
+                  </span>
+                )}
+                {m.metrics?.inputTokens !== undefined && m.metrics?.outputTokens !== undefined && (
+                  <span className="text-xs ml-1" style={{ color: T.text3, fontFamily: T.mono }} title={usageTitle(m.metrics)}>
+                    {formatTokens(m.metrics.inputTokens)}/{formatTokens(m.metrics.outputTokens)}
+                    {m.metrics.costUsd !== undefined && ` · ${fmtUsd(m.metrics.costUsd)}`}
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+        {parts.diagrams.map((code, i) => (
+          <InlineDiagram key={i} code={code} keep />
+        ))}
+      </div>
+    )
+  },
+  // the transcript rebuilds its turns on every streamed token: only the turn whose messages changed draws again
+  (a, b) =>
+    a.speaking === b.speaking &&
+    a.onSpeak === b.onSpeak &&
+    a.onStop === b.onStop &&
+    a.turn.assistant === b.turn.assistant &&
+    a.turn.tools.length === b.turn.tools.length &&
+    a.turn.tools.every((t, i) => t === b.turn.tools[i])
+)
+
+/**
+ * The transcript as rows: each user message, and each turn of the assistant with its steps gathered under it
+ * (a turn's steps and reply share its turn id and sit next to each other).
+ */
+export function transcriptRows(messages: ChatMessage[], from = 0): Array<{ user: ChatMessage; index: number } | { turn: AssistantTurnItem }> {
+  const rows: Array<{ user: ChatMessage; index: number } | { turn: AssistantTurnItem }> = []
+  let open: AssistantTurnItem | null = null
+  for (let i = Math.max(0, from); i < messages.length; i++) {
+    const m = messages[i]!
+    if (m.role === 'user') {
+      open = null
+      rows.push({ user: m, index: i })
+      continue
+    }
+    if (m.role === 'tool' && !m.tool) continue
+    if (!open || open.key !== m.turnId || (m.role === 'assistant' && open.assistant)) {
+      open = { key: m.turnId, tools: [] }
+      rows.push({ turn: open })
+    }
+    if (m.role === 'assistant') open.assistant = m
+    else open.tools.push(m)
   }
-  const interruptedTitle = m.interrupted ? `heard: "${m.spokenText ?? ''}"\nnot heard: "${m.unspokenText ?? ''}"` : undefined
-  // Mermaid written straight into the reply is drawn under it, not left as a block of code
-  const parts = useMemo(() => splitFences(m.text, !!m.streaming), [m.text, m.streaming])
-  const shownMsg = parts.text === m.text ? m : { ...m, text: parts.text }
-  return (
-    <>
-    <div className="self-start flex flex-col gap-1.5 va-fade" style={{ maxWidth: '70%' }}>
-      <div
-        className="px-4 py-3 text-sm"
-        style={{
-          background: T.surface,
-          border: `1px solid ${T.border}`,
-          borderRadius: '16px 16px 16px 4px',
-          lineHeight: 1.55,
-          whiteSpace: 'pre-wrap',
-          wordBreak: 'break-word'
-        }}
-      >
-        <ReplyText m={shownMsg} />
-        {m.streaming && m.text && (
-          <span className="va-pulse" style={{ color: T.text3 }}>
-            {' ▍'}
-          </span>
-        )}
-      </div>
-      <div className="flex items-center gap-1 pl-1">
-        <button
-          aria-label={speaking ? 'Stop' : 'Read aloud'}
-          onClick={speaking ? onStop : () => onSpeak(m.id)}
-          className="flex items-center gap-1.5 rounded-md px-1.5 py-1 text-xs"
-          style={{ color: speaking ? T.cyan : T.text3, background: 'transparent', border: 'none', cursor: 'pointer' }}
-        >
-          {speaking ? <VoiceBars source="output" color={T.cyan} h={12} /> : <Volume2 size={13} />}
-          {speaking && <span>tap to stop</span>}
-        </button>
-        <button
-          aria-label="Copy"
-          onClick={() => void copy()}
-          className="flex items-center gap-1.5 rounded-md px-1.5 py-1 text-xs"
-          style={{ color: copied ? T.green : T.text3, background: 'transparent', border: 'none', cursor: 'pointer' }}
-        >
-          {copied ? <Check size={13} /> : <Copy size={13} />}
-          {copied && <span>copied</span>}
-        </button>
-        {m.interrupted && (
-          <span className="inline-flex items-center gap-1 text-xs rounded px-1.5 py-0.5 ml-1" style={{ color: T.amber, background: T.amberTint }} title={interruptedTitle}>
-            <Square size={9} /> interrupted
-          </span>
-        )}
-        {!m.interrupted && (m.resumeCount ?? 0) > 0 && (
-          <span className="inline-flex items-center gap-1 text-xs rounded px-1.5 py-0.5 ml-1" style={{ color: T.cyan, background: T.cyanTint }} title="replayed from the cut sentence after an interruption">
-            <Play size={9} /> resumed{(m.resumeCount ?? 0) > 1 ? ` ×${m.resumeCount}` : ''}
-          </span>
-        )}
-        {(m.metrics?.speechEndToAudioMs ?? m.metrics?.ttfaMs) !== undefined && (
-          <span
-            className="text-xs ml-1"
-            style={{ color: T.text3, fontFamily: T.mono }}
-            title={m.metrics?.speechEndToAudioMs !== undefined ? 'end of your speech to first audio' : 'time to first audio'}
-          >
-            {Math.round((m.metrics?.speechEndToAudioMs ?? m.metrics?.ttfaMs)!)}ms
-          </span>
-        )}
-        {m.metrics?.inputTokens !== undefined && m.metrics?.outputTokens !== undefined && (
-          <span className="text-xs ml-1" style={{ color: T.text3, fontFamily: T.mono }} title={usageTitle(m.metrics)}>
-            {formatTokens(m.metrics.inputTokens)}/{formatTokens(m.metrics.outputTokens)}
-            {m.metrics.costUsd !== undefined && ` · ${fmtUsd(m.metrics.costUsd)}`}
-          </span>
-        )}
-      </div>
-    </div>
-    {parts.diagrams.map((code, i) => <InlineDiagram key={i} code={code} keep />)}
-    </>
-  )
-})
+  return rows
+}
 
 function MemoryConfirmChip() {
   const pending = useStore((s) => s.pendingSave)
@@ -380,6 +369,7 @@ export function Transcript() {
 
   const from = Math.max(0, messages.length - RENDER_WINDOW - extraShown)
   const hidden = from
+  const rows = useMemo(() => transcriptRows(messages, from), [messages, from])
 
   return (
     <div ref={scrollRef} onScroll={onScroll} className="va-scroll flex-1 overflow-y-auto px-6 pt-6" style={{ paddingBottom: 'calc(var(--va-input-h, 170px) + 28px)' }}>
@@ -401,21 +391,13 @@ export function Transcript() {
             Show {Math.min(hidden, RENDER_WINDOW)} earlier ({hidden} hidden)
           </button>
         )}
-        {messages.map((m, i) => {
-          if (i < from) return null
-          if (m.role === 'tool' && m.tool?.diagram) {
-            return (
-              <div key={m.id} className="flex flex-col gap-3">
-                <ToolPill tool={m.tool} />
-                <DiagramCard id={m.tool.diagram.id} version={m.tool.diagram.version} />
-              </div>
-            )
-          }
-          if (m.role === 'tool' && m.tool) return <ToolPill key={m.id} tool={m.tool} />
-          if (m.role === 'user') return <UserBubble key={m.id} m={m} gapMs={pauseBefore(messages, i)} />
-          if (m.role === 'assistant') return <AssistantBubble key={m.id} m={m} speaking={speakingId === m.id} onSpeak={speak} onStop={stop} />
-          return null
-        })}
+        {rows.map((r) =>
+          'user' in r ? (
+            <UserBubble key={r.user.id} m={r.user} gapMs={pauseBefore(messages, r.index)} />
+          ) : (
+            <AssistantTurn key={r.turn.assistant?.id ?? r.turn.tools[0]?.id ?? r.turn.key} turn={r.turn} speaking={!!r.turn.assistant && speakingId === r.turn.assistant.id} onSpeak={speak} onStop={stop} />
+          )
+        )}
         <MemoryConfirmChip />
         {agentState === 'user_speaking' && (
           <div className="self-center inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-xs va-fade" style={{ background: T.cyanTint, color: T.cyan, maxWidth: '80%' }}>
