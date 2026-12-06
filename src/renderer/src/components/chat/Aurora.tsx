@@ -16,7 +16,7 @@ export function auroraMode(state: AgentState, listening: boolean): AuroraMode {
 }
 
 /** How bright each mode rests, before the voice adds to it (0 to 1). */
-const BASE: Record<AuroraMode, number> = { off: 0, idle: 0.28, you: 0.5, thinking: 0.44, voice: 0.52 }
+const BASE: Record<AuroraMode, number> = { off: 0.13, idle: 0.28, you: 0.5, thinking: 0.44, voice: 0.52 }
 /** How much a loud moment adds on top. */
 const SWING = 0.5
 
@@ -42,7 +42,8 @@ function loudness(an: AnalyserNode | null, buf: { data: Uint8Array<ArrayBuffer> 
 }
 
 /**
- * A soft glow low behind the input, there while someone is talking: it leans cyan for the user, violet for the
+ * A soft glow low behind the input, faint at rest (typed chat too) and brighter while someone is talking, with a
+ * quarter of a thin ring rising from behind the input's left edge: it leans cyan for the user, violet for the
  * assistant, and swells with the actual voice. Kept cheap on purpose (this app has frozen a PC before): three
  * gradient layers, no blur filter, only transform and opacity animate, and the voice sets one CSS variable a few
  * times a second without touching React.
@@ -80,6 +81,22 @@ export function Aurora({ state, listening }: { state: AgentState; listening: boo
       style={{ position: 'absolute', bottom: -24, left, width, height: 190, background: `radial-gradient(ellipse 50% 100% at 50% 100%, ${alpha(color, strength)} 0%, ${alpha(color, strength * 0.5)} 38%, ${alpha(color, 0)} 78%)`, willChange: 'transform' }}
     />
   )
+  // a quarter of a faint ring rising from behind the input's left edge (the input column is 720 px wide, centred)
+  const ring = (r: number, strength: number) => (
+    <div
+      style={{
+        position: 'absolute',
+        right: -r,
+        bottom: -r + 18,
+        width: r * 2,
+        height: r * 2,
+        borderRadius: '50%',
+        border: `1px solid ${alpha(a, strength)}`,
+        boxShadow: `0 0 18px ${alpha(a, strength * 0.35)}, inset 0 0 18px ${alpha(a, strength * 0.25)}`,
+        transition: 'border-color .8s ease, box-shadow .8s ease'
+      }}
+    />
+  )
   return (
     <div
       ref={el}
@@ -91,20 +108,21 @@ export function Aurora({ state, listening }: { state: AgentState; listening: boo
         inset: 0,
         overflow: 'hidden',
         pointerEvents: 'none',
-        opacity: mode === 'off' ? 0 : `calc(${BASE[mode]} + var(--va-aurora-level, 0) * ${SWING})`,
+        opacity: `calc(${BASE[mode]} + var(--va-aurora-level, 0) * ${SWING})`,
         transition: 'opacity .5s ease',
         // fades out upwards so it never tints the transcript
         maskImage: 'linear-gradient(to top, black 0%, black 45%, transparent 96%)',
         WebkitMaskImage: 'linear-gradient(to top, black 0%, black 45%, transparent 96%)'
       }}
     >
-      {mode !== 'off' && (
-        <>
-          {ribbon(a, '-8%', '58%', 80, 'va-aurora-a')}
-          {ribbon(b, '24%', '52%', 64, 'va-aurora-b')}
-          {ribbon(c, '50%', '58%', 76, 'va-aurora-c')}
-        </>
-      )}
+      {ribbon(a, '-8%', '58%', 80, 'va-aurora-a')}
+      {ribbon(b, '24%', '52%', 64, 'va-aurora-b')}
+      {ribbon(c, '50%', '58%', 76, 'va-aurora-c')}
+      {/* clipped at the input's left edge, so only the quarter outside the input shows */}
+      <div style={{ position: 'absolute', left: 0, bottom: 0, top: 0, width: 'max(24px, 50% - 360px)', overflow: 'hidden' }}>
+        {ring(150, 70)}
+        {ring(210, 34)}
+      </div>
     </div>
   )
 }
