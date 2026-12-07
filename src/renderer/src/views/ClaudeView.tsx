@@ -48,11 +48,8 @@ function useCheck() {
   }
 }
 
-function QuestionCard({ id, q, count }: { id: string; q: CcQuestion; count: number }) {
-  const answer = useAnswer(id)
-  const [picked, setPicked] = useState<number[]>([])
-  const [text, setText] = useState('')
-  const single = count === 1
+/** One question's options. `picked`: the chosen option numbers (1-based). */
+function QuestionOptions({ q, picked, onPick }: { q: CcQuestion; picked: number[]; onPick: (n: number) => void }) {
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-center gap-2">
@@ -67,7 +64,8 @@ function QuestionCard({ id, q, count }: { id: string; q: CcQuestion; count: numb
             <button
               key={o.label}
               type="button"
-              onClick={() => (q.multiSelect ? setPicked(on ? picked.filter((x) => x !== n) : [...picked, n]) : single ? void answer({ kind: 'choice', choices: [n] }) : setPicked([n]))}
+              aria-pressed={on}
+              onClick={() => onPick(n)}
               className="text-left rounded-lg px-3 py-2 text-sm"
               style={{ background: on ? T.cyanTint : T.bg, border: `1px solid ${on ? T.cyanBorder : T.border}`, color: T.text, cursor: 'pointer' }}
             >
@@ -77,9 +75,38 @@ function QuestionCard({ id, q, count }: { id: string; q: CcQuestion; count: numb
           )
         })}
       </div>
-      {(q.multiSelect || !single) && (
-        <div>
-          <Btn small primary icon={Check} disabled={!picked.length} onClick={() => void answer({ kind: 'choice', choices: picked })}>Confirm choice</Btn>
+    </div>
+  )
+}
+
+/**
+ * The questions of one AskUserQuestion. A single plain question answers on the tap; a multi-select one,
+ * or several questions, collect the picks and send them together with one Confirm (the session needs
+ * every answer at once).
+ */
+function Questions({ id, qs }: { id: string; qs: CcQuestion[] }) {
+  const answer = useAnswer(id)
+  const [picked, setPicked] = useState<number[][]>(() => qs.map(() => []))
+  const [text, setText] = useState('')
+  const single = qs.length === 1
+  const needsConfirm = !single || !!qs[0]?.multiSelect
+  const pick = (qi: number, n: number) => {
+    const q = qs[qi]!
+    const cur = picked[qi] ?? []
+    if (single && !q.multiSelect) return void answer({ kind: 'choice', choices: [n] })
+    // several questions take one option each (that is what the session can be told)
+    const nextFor = single && q.multiSelect ? (cur.includes(n) ? cur.filter((x) => x !== n) : [...cur, n]) : [n]
+    setPicked(picked.map((p, i) => (i === qi ? nextFor : p)))
+  }
+  const left = picked.filter((p) => !p.length).length
+  const confirm = () => void answer({ kind: 'choice', choices: single ? picked[0]! : picked.map((p) => p[0]!) })
+  return (
+    <div className="flex flex-col gap-4">
+      {qs.map((q, i) => <QuestionOptions key={q.question} q={q} picked={picked[i] ?? []} onPick={(n) => pick(i, n)} />)}
+      {needsConfirm && (
+        <div className="flex items-center gap-2">
+          <Btn small primary icon={Check} disabled={left > 0} onClick={confirm}>{single ? 'Confirm choice' : 'Confirm choices'}</Btn>
+          {!single && left > 0 && <span className="text-xs" style={{ color: T.text3 }}>{left} more to pick</span>}
         </div>
       )}
       {single && (
@@ -146,9 +173,7 @@ function PendingCard({ session, pending }: { session: CcSession; pending: CcPend
         <span className="text-xs" style={{ color: T.text3, flexShrink: 0 }}>say it, or tap</span>
       </div>
       {pending.kind === 'question' ? (
-        <div className="flex flex-col gap-4">
-          {pending.questions.map((q) => <QuestionCard key={q.question} id={session.id} q={q} count={pending.questions.length} />)}
-        </div>
+        <Questions key={pending.questions.map((q) => q.question).join('\n')} id={session.id} qs={pending.questions} />
       ) : pending.kind === 'plan' ? (
         <PlanReview session={session} plan={pending} />
       ) : (

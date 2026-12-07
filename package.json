@@ -40,7 +40,8 @@
     "lab:auth": "tsx lab/claude-sdk/06-auth.ts",
     "lab:modes": "tsx lab/claude-sdk/07-modes.ts",
     "lab:proxies": "tsx --tsconfig tsconfig.node.json lab/proxy-rank.ts",
-    "lab:edge-turns": "tsx --tsconfig tsconfig.node.json lab/edge-turns.ts"
+    "lab:edge-turns": "tsx --tsconfig tsconfig.node.json lab/edge-turns.ts",
+    "eval": "vitest run --config vitest.eval.config.ts"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.56",

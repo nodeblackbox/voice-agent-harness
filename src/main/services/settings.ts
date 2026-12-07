@@ -29,7 +29,7 @@ export const DEFAULT_SETTINGS: Settings = {
   searxng: { url: 'http://127.0.0.1:8888', autostart: false },
   mcp: { enabled: true },
   // workspaceRoot '' = filled at construction from SettingsOptions.defaultWorkspaceRoot (the main process passes a Documents folder)
-  thinking: { mode: 'auto', model: '', effort: 'high', sound: 'heartbeat' },
+  thinking: { mode: 'auto', model: '', effort: 'high', sound: 'echo' },
   claude: { enabled: false, workspaceRoot: '', model: '', effort: 'medium', planModel: '', handoff: { enabled: true, model: '', turns: 12 }, followUp: { mode: 'auto', model: '' }, maxSessions: 8, usageEveryMin: 15, defaultMode: 'auto', limitChosen: true },
   // roots [] and seeded false = the main process adds the first-run folders once (see seedExploreRoots)
   explore: { enabled: true, roots: [], agent: true, edit: true, terminal: true, seeded: false }

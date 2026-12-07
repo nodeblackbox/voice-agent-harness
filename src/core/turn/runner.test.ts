@@ -108,10 +108,38 @@ describe('TurnRunner', () => {
     const r = await h.run()
     expect(r).toMatchObject({ text: 'Hello there. Second one.', aborted: false, modelUsed: 'anthropic:claude-haiku-4-5' })
     expect(h.chunks.filter((c) => c.text).map((c) => c.text)).toEqual(['Hello there.', 'Second one.'])
-    expect(h.deps.onDelta).toHaveBeenCalledTimes(3)
+    // the first sentence of a step is held until it is clear it is not a note to itself, then passed on in one piece
+    expect(vi.mocked(h.deps.onDelta).mock.calls.map(([d]) => d).join('')).toBe('Hello there. Second one.')
     const metrics = vi.mocked(h.deps.onMetrics).mock.calls[0]![0]
     expect(metrics).toMatchObject({ inputTokens: 10, outputTokens: 5, steps: 1, model: 'anthropic:claude-haiku-4-5' })
     expect(metrics.ttftMs).toBeGreaterThanOrEqual(0)
+  })
+
+  it('keeps the spaces between words that arrive one piece at a time', async () => {
+    // models stream a word per piece with the space in front; holding the first sentence back must not eat them
+    const h = harness({ 'anthropic:claude-haiku-4-5': mockModel([textStream(['You', ' can', ' only', ' see', ' one', ' folder.', ' Want', ' me', ' to', ' add', ' another?'])]) })
+    const r = await h.run()
+    expect(r.text).toBe('You can only see one folder. Want me to add another?')
+    expect(h.chunks.filter((c) => c.text).map((c) => c.text)).toEqual(['You can only see one folder.', 'Want me to add another?'])
+  })
+
+  it("keeps the model's note to itself out of the voice and the reply, and shows it as thinking", async () => {
+    const find = tool({ description: 'finds things', inputSchema: z.object({}), execute: async () => ({ status: 'done', answer: 'March 14' }) })
+    const planned: LanguageModelV4StreamPart[] = [
+      { type: 'stream-start', warnings: [] },
+      { type: 'text-start', id: 't' },
+      ...['Need to find ', 'thesis notes. ', 'Use pc_explore', '.'].map((delta) => ({ type: 'text-delta' as const, id: 't', delta })),
+      { type: 'text-end', id: 't' },
+      { type: 'tool-call', toolCallId: 'call-1', toolName: 'pc_explore', input: '{}' },
+      { type: 'finish', finishReason: { unified: 'tool-calls', raw: 'tool_use' }, usage: usage(7, 3) }
+    ]
+    const onThinking = vi.fn()
+    const h = harness({ 'anthropic:claude-haiku-4-5': mockModel([planned, textStream(["It's the fourteenth of March."])]) }, { tools: { pc_explore: find }, fillerEnabled: false, onThinking })
+    const r = await h.run()
+    expect(r.text).toBe("It's the fourteenth of March.")
+    expect(h.chunks.filter((c) => c.text).map((c) => c.text)).toEqual(["It's the fourteenth of March."])
+    expect(onThinking.mock.calls.map(([t]) => t).join('')).toContain('Need to find thesis notes. Use pc_explore.')
+    expect(vi.mocked(h.deps.trace!).mock.calls.find(([ev]) => ev === 'turn.plan_note')?.[1]).toMatchObject({ note: 'Need to find thesis notes. Use pc_explore.' })
   })
 
   it('gives a named tool its own time allowance, longer than the usual tool stall timeout', async () => {

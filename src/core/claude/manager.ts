@@ -110,6 +110,35 @@ const sdkMode = (m: CcMode) => (m === 'plan' ? 'plan' : 'default') as 'plan' | '
 const slugify = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'session'
 const userMsg = (text: string, sessionId = '') => ({ type: 'user', message: { role: 'user', content: text }, parent_tool_use_id: null, session_id: sessionId })
 
+/**
+ * Question text -> chosen label(s) for an AskUserQuestion. One question: its option numbers (several only
+ * when it is multi-select) or free text. Several questions: one option number per question, in order.
+ */
+export function questionAnswers(qs: CcQuestion[], a: CcAnswer): CcResult<{ answers: Record<string, string> }> {
+  const first = qs[0]
+  const answers: Record<string, string> = {}
+  if (a.kind === 'choice') {
+    const labelOf = (q: CcQuestion, n: number) => q.options[n - 1]?.label
+    if (qs.length === 1 && first) {
+      const labels = a.choices.map((n) => labelOf(first, n))
+      if (!labels.length || labels.some((l) => !l)) return { ok: false, error: `Pick a number from 1 to ${first.options.length}.` }
+      if (labels.length > 1 && !first.multiSelect) return { ok: false, error: 'Only one option can be chosen.' }
+      answers[first.question] = labels.join(', ')
+    } else {
+      if (a.choices.length !== qs.length) return { ok: false, error: `There are ${qs.length} questions; give one choice for each.` }
+      for (const [i, q] of qs.entries()) {
+        const l = labelOf(q, a.choices[i] ?? 0)
+        if (!l) return { ok: false, error: `Question ${i + 1}: pick a number from 1 to ${q.options.length}.` }
+        answers[q.question] = l
+      }
+    }
+  } else if (a.kind === 'text') {
+    if (qs.length !== 1 || !first) return { ok: false, error: `There are ${qs.length} questions; answer them by number.` }
+    answers[first.question] = a.text
+  } else return { ok: false, error: 'This is a question, not a yes/no approval.' }
+  return { ok: true, answers }
+}
+
 export interface StartOpts {
   folder?: string
   mode?: CcMode
@@ -178,7 +207,9 @@ export class ClaudeSessionManager {
   restore(list: CcSession[], events: Record<string, CcEvent[]> = {}): void {
     const cap = this.d.eventBuffer ?? 200
     for (const s of list) {
-      this.rts.set(s.id, { s: { ...s, status: s.status === 'error' ? 'error' : 'stopped', pending: undefined, queued: [...s.queued] }, events: (events[s.id] ?? []).slice(-cap), lastText: '' })
+      // an open question stays on screen across a restart; answering it then sends the answer as a message (see answer())
+      const pending = s.pending?.kind === 'question' ? s.pending : undefined
+      this.rts.set(s.id, { s: { ...s, status: s.status === 'error' ? 'error' : 'stopped', pending, queued: [...s.queued] }, events: (events[s.id] ?? []).slice(-cap), lastText: '' })
     }
   }
 
@@ -259,6 +290,8 @@ export class ClaudeSessionManager {
     const r = this.rts.get(id)
     if (!r) return { ok: false, error: 'No such session.' }
     if (!text.trim()) return { ok: false, error: 'Empty prompt.' }
+    // a question left over from before a restart has nothing waiting on it; a new message moves on from it
+    if (r.s.pending && !r.resolve) { r.s.pending = undefined; this.changed(r) }
     const busy = r.s.status === 'running' || r.s.status === 'needs_input' || r.s.status === 'needs_permission'
     if (busy && opts.now) {
       r.redirect = text
@@ -319,7 +352,16 @@ export class ClaudeSessionManager {
   answer(id: string, a: CcAnswer): CcResult<{ said: string }> {
     const r = this.rts.get(id)
     const p = r?.s.pending
-    if (!r || !p || !r.resolve) return { ok: false, error: 'Nothing is waiting for an answer.' }
+    if (!r || !p) return { ok: false, error: 'Nothing is waiting for an answer.' }
+    if (!r.resolve) {
+      // asked before the app restarted: the run that asked is gone, so the answer goes in as a message
+      if (p.kind !== 'question') return { ok: false, error: 'Nothing is waiting for an answer.' }
+      const got = questionAnswers(p.questions, a)
+      if (!got.ok) return got
+      const text = `Answers to your earlier question${p.questions.length > 1 ? 's' : ''}:\n${Object.entries(got.answers).map(([q, l]) => `- ${q} ${l}`).join('\n')}`
+      const sent = this.send(id, text)
+      return sent.ok ? { ok: true, said: Object.values(got.answers).join('; ') } : sent
+    }
 
     if (p.kind === 'permission') {
       if (a.kind === 'allow') {
@@ -352,31 +394,10 @@ export class ClaudeSessionManager {
     }
 
     // Question
-    const qs = p.questions
-    const first = qs[0]
-    const answers: Record<string, string> = {}
-    if (a.kind === 'choice') {
-      const labelOf = (q: CcQuestion, n: number) => q.options[n - 1]?.label
-      if (qs.length === 1 && first) {
-        const labels = a.choices.map((n) => labelOf(first, n))
-        if (!labels.length || labels.some((l) => !l)) return { ok: false, error: `Pick a number from 1 to ${first.options.length}.` }
-        if (labels.length > 1 && !first.multiSelect) return { ok: false, error: 'Only one option can be chosen.' }
-        answers[first.question] = labels.join(', ')
-      } else {
-        if (a.choices.length !== qs.length) return { ok: false, error: `There are ${qs.length} questions; give one choice for each.` }
-        for (const [i, q] of qs.entries()) {
-          const l = labelOf(q, a.choices[i] ?? 0)
-          if (!l) return { ok: false, error: `Question ${i + 1}: pick a number from 1 to ${q.options.length}.` }
-          answers[q.question] = l
-        }
-      }
-    } else if (a.kind === 'text') {
-      if (qs.length !== 1 || !first) return { ok: false, error: `There are ${qs.length} questions; answer them by number.` }
-      answers[first.question] = a.text
-    } else return { ok: false, error: 'This is a question, not a yes/no approval.' }
-
-    this.settle(r, { behavior: 'allow', updatedInput: { ...(r.pendingInput ?? {}), answers } })
-    return { ok: true, said: Object.values(answers).join('; ') }
+    const got = questionAnswers(p.questions, a)
+    if (!got.ok) return got
+    this.settle(r, { behavior: 'allow', updatedInput: { ...(r.pendingInput ?? {}), answers: got.answers } })
+    return { ok: true, said: Object.values(got.answers).join('; ') }
   }
 
   /** Saved Claude Code sessions elsewhere on this machine, newest first (not ones already in the list). */

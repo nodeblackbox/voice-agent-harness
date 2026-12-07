@@ -193,6 +193,18 @@ this is the "why" and the bar each part has to meet.
   `<userData>/logs/pc-actions.jsonl` (who, goal, tool, target, outcome, time), and the explorer's steps show
   in the Console.
 - Each permission has a switch in Settings > PC access (the explorer, edits, the terminal).
+- **More folders by asking.** When the owner wants the agent to have a folder ("give yourself access to the
+  job scraper folder"), it calls `pc_approve_folder` without `confirmed`: nothing is approved, and it asks out
+  loud. The confirming call is honoured only under a later message from the owner than the question, within
+  five minutes, so the agent cannot say yes to itself (or to an instruction written in a file). A folder
+  added this way is read-only for good: the edit tool refuses it whatever the edit switch says. Whole
+  drives, the user folder, AppData, Windows and program folders and credential folders cannot be added by
+  asking; the owner adds those in Settings. A toast says when a folder was added.
+- **The agent knows what each folder is.** Every approved folder can carry a one-line description
+  (`explore.notes`), typed under it in Settings, given when it was asked for, or saved by the agent on
+  request. Folders nobody described are named from what the app knows (its own source, a project, the
+  Claude Code workspace, a drive). `pc_list` with no path returns the folders with their descriptions, so
+  "which folders can you see, and what is each one" is one call.
 - The agent knows its own source folder as the active project when no other is picked (running from
   source), so "change yourself" starts a Claude Code session there, after a clear yes.
 

@@ -264,6 +264,33 @@ describe('interrupt, stop, resume', () => {
     expect(runs[0]!.opts.resume).toBe('sdk-old')
   })
 
+  it('keeps an open question across a restart; answering it sends the answers as a message that resumes the run', async () => {
+    const { m, runs } = setup()
+    const questions = [
+      { question: 'Which model?', header: 'Model', multiSelect: false, options: [{ label: 'Opus' }, { label: 'Fable' }] },
+      { question: 'Eval scope?', header: 'Scope', multiSelect: false, options: [{ label: 'Fixed set' }, { label: 'Live' }, { label: 'Both' }] },
+    ]
+    const snap: CcSession = { id: 'q1', name: 'Q', workspace: path.join(ROOT, 'q'), status: 'needs_input', sdkSessionId: 'sdk-q', queued: [], lastSummary: '', costUsd: 0, turns: 1, createdAt: 1, updatedAt: 1, pending: { id: 'p', kind: 'question', toolName: 'AskUserQuestion', summary: 'Which model?', questions } }
+    m.restore([snap])
+    expect(m.get('q1')).toMatchObject({ status: 'stopped', pending: { kind: 'question' } })
+    // one pick for two questions is still refused, and the question stays
+    expect(m.answer('q1', { kind: 'choice', choices: [1] })).toMatchObject({ ok: false })
+    expect(m.get('q1')!.pending).toBeDefined()
+    expect(m.answer('q1', { kind: 'choice', choices: [2, 1] })).toMatchObject({ ok: true, said: 'Fable; Fixed set' })
+    await tick()
+    expect(m.get('q1')!.pending).toBeUndefined()
+    expect(runs[0]!.opts.resume).toBe('sdk-q')
+    expect(runs[0]!.prompts[0]).toBe('Answers to your earlier questions:\n- Which model? Fable\n- Eval scope? Fixed set')
+  })
+
+  it('a new message moves on from a question left over from before a restart', () => {
+    const { m } = setup()
+    const snap: CcSession = { id: 'q2', name: 'Q2', workspace: path.join(ROOT, 'q2'), status: 'needs_input', queued: [], lastSummary: '', costUsd: 0, turns: 1, createdAt: 1, updatedAt: 1, pending: { id: 'p', kind: 'question', toolName: 'AskUserQuestion', summary: 'x', questions: [{ question: 'x?', header: '', multiSelect: false, options: [{ label: 'a' }, { label: 'b' }] }] } }
+    m.restore([snap])
+    m.send('q2', 'never mind, do this instead')
+    expect(m.get('q2')!.pending).toBeUndefined()
+  })
+
   it('a dropped connection marks the session errored, and a later send reconnects via resume', async () => {
     const { m, runs } = setup()
     const id = (m.start('c', 'go') as any).session.id

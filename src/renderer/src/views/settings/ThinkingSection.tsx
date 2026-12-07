@@ -16,6 +16,7 @@ const MODES: Array<{ id: ThinkingMode; label: string; blurb: string }> = [
   { id: 'on', label: 'Always', blurb: 'Every reply thinks first: slower to start' }
 ]
 const SOUNDS: Array<{ id: ThinkingSound; label: string }> = [
+  { id: 'echo', label: 'Echo' },
   { id: 'heartbeat', label: 'Heartbeat' },
   { id: 'hum', label: 'Hum' },
   { id: 'rise', label: 'Rise' },

@@ -3,12 +3,13 @@
  * turn ends). Quiet, faded in and out, through the app's own output so it follows the chosen device and volume.
  */
 import type { ThinkingSound } from '@shared/types'
+import echo from '../assets/sounds/thinking_echo.wav'
 import heartbeat from '../assets/sounds/thinking_heartbeat.wav'
 import hum from '../assets/sounds/thinking_hum.wav'
 import rise from '../assets/sounds/thinking_rise.wav'
 import { playback } from './playback'
 
-export const THINKING_SOUNDS: Record<Exclude<ThinkingSound, 'off'>, string> = { heartbeat, hum, rise }
+export const THINKING_SOUNDS: Record<Exclude<ThinkingSound, 'off'>, string> = { echo, heartbeat, hum, rise }
 const LEVEL = 0.35
 const buffers = new Map<string, Promise<AudioBuffer>>()
 let playing: { src: AudioBufferSourceNode; gain: GainNode } | null = null

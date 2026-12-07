@@ -655,7 +655,7 @@ export interface LocationSettings {
 }
 
 export type ThinkingMode = 'off' | 'auto' | 'on'
-export type ThinkingSound = 'heartbeat' | 'hum' | 'rise' | 'off'
+export type ThinkingSound = 'echo' | 'heartbeat' | 'hum' | 'rise' | 'off'
 export interface ThinkingSettings {
   /** off: never; auto: when a message asks for it or looks like it needs it; on: every turn. */
   mode: ThinkingMode
@@ -666,7 +666,7 @@ export interface ThinkingSettings {
   /** Loop played from the start of a thinking turn until its first words. */
   sound: ThinkingSound
 }
-export const DEFAULT_THINKING: ThinkingSettings = { mode: 'auto', model: '', effort: 'high', sound: 'heartbeat' }
+export const DEFAULT_THINKING: ThinkingSettings = { mode: 'auto', model: '', effort: 'high', sound: 'echo' }
 
 export interface HandoffSettings {
   enabled: boolean

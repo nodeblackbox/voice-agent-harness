@@ -9,6 +9,7 @@ import { historyToolChars, toolGroupSizes } from './promptSize'
 import { SpeakableFilter } from '../prompts/speakable'
 import type { Speaker } from '../speech/speaker'
 import { STEP_LIMIT_PHRASE, continuationFiller, fillerFor } from '../speech/fillers'
+import { splitPlanNote } from './planNote'
 
 export interface RunnerDeps {
   factory: ModelFactory
@@ -349,7 +350,42 @@ export class TurnRunner {
     let cut: string[] = []
     let ranUnanswered: string[] = []
     let noteBuf = ''
+    // the first sentences of each step, held until it is clear they are not the model's note to itself (planNote.ts)
+    let planOpen = true
+    let planBuf = ''
+    const toolNames = Object.keys(this.deps.tools ?? {})
     const textBefore = this.text
+    /** Text meant for the user: into the reply, the chat and the voice. */
+    const speakText = (text: string): void => {
+      let delta = text
+      if (!delta) return
+      // after a tool call the model starts a new thought: a new paragraph, not a run-on sentence
+      if (afterTool && this.text.trim() && !/\n\s*$/.test(this.text)) delta = `\n\n${delta.replace(/^\s+/, '')}`
+      afterTool = false
+      this.text += delta
+      this.deps.onDelta(delta)
+      for (const sentence of chunker.feed(filter.feed(delta))) {
+        if (!firstSentence) {
+          firstSentence = true
+          this.metrics.ttfsMs = Math.round(performance.now() - this.startedAt)
+          this.deps.trace?.('turn.first_sentence', { ttfsMs: this.metrics.ttfsMs, chars: sentence.length })
+        }
+        this.deps.speaker.say(sentence)
+      }
+    }
+    /** Decide on what the step has held back: notes to the thinking section, the rest spoken. */
+    const releasePlan = (final: boolean): void => {
+      if (!planOpen || !planBuf) return
+      const split = splitPlanNote(planBuf, toolNames, final)
+      if (split.wait) return
+      planOpen = false
+      planBuf = ''
+      if (split.note) {
+        this.deps.trace?.('turn.plan_note', { note: split.note, model: info.id })
+        this.deps.onThinking?.(`${split.note}\n\n`)
+      }
+      speakText(split.rest)
+    }
     const fallbackUsed = info.id !== this.deps.model.id
 
     try {
@@ -387,8 +423,10 @@ export class TurnRunner {
               this.deps.trace?.('turn.first_token', { ttftMs: this.metrics.ttftMs, model: info.id })
             }
             let delta = part.text
-            // the model sometimes parrots the app's bracketed bookkeeping ("[interrupted …]"); never speak it
-            if (!this.text.trim()) {
+            // the model sometimes parrots the app's bracketed bookkeeping ("[interrupted …]"); never speak it.
+            // Only at the very start: text held back by the plan-note filter has started the reply already (without
+            // that, every later piece lost its leading space: "onlysee", found by pnpm eval)
+            if (!this.text.trim() && !planBuf.trim()) {
               noteBuf += delta
               const m = /^\s*\[[^\]]{0,200}\]\s*/.exec(noteBuf)
               if (m) {
@@ -407,23 +445,18 @@ export class TurnRunner {
                 break
               }
             }
-            // after a tool call the model starts a new thought: a new paragraph, not a run-on sentence
-            if (afterTool && this.text.trim() && !/\n\s*$/.test(this.text)) delta = `\n\n${delta.replace(/^\s+/, '')}`
-            afterTool = false
-            this.text += delta
-            this.deps.onDelta(delta)
-            for (const sentence of chunker.feed(filter.feed(delta))) {
-              if (!firstSentence) {
-                firstSentence = true
-                this.metrics.ttfsMs = Math.round(performance.now() - this.startedAt)
-                this.deps.trace?.('turn.first_sentence', { ttfsMs: this.metrics.ttfsMs, chars: sentence.length })
-              }
-              this.deps.speaker.say(sentence)
-            }
+            if (planOpen) {
+              planBuf += delta
+              releasePlan(false)
+            } else speakText(delta)
             arm(this.deps.stallTimeoutMs, 'the model stopped mid-answer')
             break
           }
+          case 'start-step':
+            planOpen = true
+            break
           case 'tool-call': {
+            releasePlan(true)
             toolsInFlight++
             toolCalls++
             writing.delete(part.toolCallId)
@@ -470,6 +503,7 @@ export class TurnRunner {
             break
           }
           case 'finish-step': {
+            releasePlan(true)
             this.metrics.steps = (this.metrics.steps ?? 0) + 1
             lastFinish = part.finishReason
             const u = part.usage as
@@ -531,6 +565,7 @@ export class TurnRunner {
       disarm()
       cancelContinuation()
       if (inner.signal.aborted && !outer.aborted) throw new Error(`stall: ${stallReason}`)
+      releasePlan(true)
       if (noteBuf && !this.text.trim()) {
         // an unterminated "[" run at the very start: it was text after all
         this.text += noteBuf

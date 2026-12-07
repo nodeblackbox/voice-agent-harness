@@ -52,3 +52,8 @@ openrouter_models.json
 
 # personal notes and backlogs (mention other projects); never pushed
 notes/
+
+# Ava eval scratch (sandboxes and a throwaway settings folder per run)
+lab/eval/.sandbox-*/
+lab/eval/.keys-*/
+lab/eval/last-run.log

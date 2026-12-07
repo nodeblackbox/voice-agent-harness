@@ -110,6 +110,26 @@ describe('ClaudeView', () => {
     expect(claude.answer).toHaveBeenCalledWith('s1', { kind: 'choice', choices: [2] })
   })
 
+  it('several questions are answered together with one Confirm, once each has a pick', async () => {
+    const questions = [
+      { question: 'Which model?', header: 'Model', multiSelect: false, options: [{ label: 'Opus' }, { label: 'Fable' }] },
+      { question: 'Eval scope?', header: 'Scope', multiSelect: false, options: [{ label: 'Fixed set' }, { label: 'Live' }, { label: 'Both' }] },
+    ]
+    const pending = { id: 'p', kind: 'question' as const, toolName: 'AskUserQuestion' as const, summary: 'Which model?', questions }
+    useStore.setState({ claudeSessions: [session({ status: 'needs_input', pending })], claudeSelected: 's1' })
+    await render()
+    const confirms = () => [...host.querySelectorAll('button')].filter((b) => b.textContent?.includes('Confirm'))
+    expect(confirms()).toHaveLength(1)
+    expect(confirms()[0]!.disabled).toBe(true)
+    await click(button('Fable'))
+    expect(confirms()[0]!.disabled).toBe(true)
+    expect(host.textContent).toContain('1 more to pick')
+    await click(button('Both'))
+    expect(confirms()[0]!.disabled).toBe(false)
+    await click(confirms()[0])
+    expect(claude.answer).toHaveBeenCalledWith('s1', { kind: 'choice', choices: [2, 3] })
+  })
+
   it('free text can answer a question', async () => {
     const pending = { id: 'p', kind: 'question' as const, toolName: 'AskUserQuestion' as const, summary: 'q', questions: [{ question: 'Which?', header: '', multiSelect: false, options: [{ label: 'A' }, { label: 'B' }] }] }
     useStore.setState({ claudeSessions: [session({ status: 'needs_input', pending })], claudeSelected: 's1' })

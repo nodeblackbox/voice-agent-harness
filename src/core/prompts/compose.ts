@@ -63,6 +63,7 @@ const MARKDOWN_RULES = `How to sound
 const TOOL_RULES = `Tools
 - You have tools: {tool_names}. Use them when the answer depends on current facts, the user's own history or preferences, or anything you cannot know. Do not use them for things you already know well.
 - {filler_rule}
+- Every word you write is spoken, before and between tool calls too. Plans and notes to yourself ("need to find the notes first, then check the time") belong in your thinking, never in the reply, and never say a tool's name out loud.
 - Be economical: one web_search plus at most one read_page usually answers a question. The moment you have the answer, say it; do not re-search to double-check unless the user asked for certainty. Use research only when you genuinely need several pages.
 - If a page is blocked or unreadable, say so and answer from what you have rather than trying the same page again.
 - After a tool returns, answer from its result in your normal style. Mention a source in words ("according to the BBC") rather than pasting URLs, unless the style allows markdown links.

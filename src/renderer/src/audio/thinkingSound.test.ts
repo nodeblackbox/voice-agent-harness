@@ -13,6 +13,7 @@ const ctx = {
   decodeAudioData: async (a: ArrayBuffer) => ({ name: new TextDecoder().decode(a), duration: 2 })
 }
 vi.mock('./playback', () => ({ playback: { context: () => ctx, master: () => ({}) } }))
+vi.mock('../assets/sounds/thinking_echo.wav', () => ({ default: 'echo' }))
 vi.mock('../assets/sounds/thinking_heartbeat.wav', () => ({ default: 'heartbeat' }))
 vi.mock('../assets/sounds/thinking_hum.wav', () => ({ default: 'hum' }))
 vi.mock('../assets/sounds/thinking_rise.wav', () => ({ default: 'rise' }))

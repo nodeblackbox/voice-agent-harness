@@ -279,6 +279,7 @@ Model, backup model, prompt style, voice, microphone, theme, session modes, work
 | `pnpm sidecar:install` · `pnpm searxng:install` | The Python ears and Kokoro · local web search from source |
 | `pnpm tts:latency -- --proxies proxies.txt` | Time to first audio for every voice you have a key for, direct and through each proxy |
 | `pnpm lab:*` | Runnable experiments against the real Claude Agent SDK, with findings in `lab/` |
+| `pnpm eval` | Ava's eval: the real assistant on a fixed set of tasks, once per model, checked and graded, with time, tokens and cost ([docs/EVAL.md](docs/EVAL.md)) |
 
 `VA_USER_DATA=<dir>` before `pnpm dev` runs against a separate data folder. `VA_SAY`, `VA_WAV`, `VA_VIEW` and `VA_SCREENSHOT` drive the app for tests and screenshots (see `.env.example`).
 
@@ -308,6 +309,7 @@ The brain stays in Electron, where it holds the keys, the memory and the Claude 
 - [Claude Code sessions](docs/CLAUDE_SESSIONS.md): voice-managed sessions, modes, the fence, what the agent can tell you afterwards.
 - [Setup](docs/SETUP.md): a fresh machine to a working install, every download and where it lands, troubleshooting.
 - [Extending](docs/EXTENDING.md): add a provider, a voice, a tool, an MCP server, a style, a tuning parameter. [AGENTS.md](AGENTS.md) is the one-page map for coding agents.
+- [Eval](docs/EVAL.md): how good each model is at Ava's job, what it costs, and how to run it again.
 - [Tuning](docs/TUNING.md) and [Debugging](docs/DEBUGGING.md): every parameter, every trace event, the Diagnostics view.
 - [Training recording](docs/TRAINING_RECORDING.md): the opt-in voice-clone capture mode. [sidecar/PROTOCOL.md](sidecar/PROTOCOL.md) is the ears' wire protocol.
 

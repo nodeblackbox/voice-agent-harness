@@ -227,7 +227,7 @@ export const useStore = create<Store>((set, get) => ({
           break
         case 'thinking':
           set({ thinkingReason: e.on ? (e.reason ?? 'thinking') : null })
-          if (e.on) void thinkingSound.start(get().settings?.thinking?.sound ?? 'heartbeat')
+          if (e.on) void thinkingSound.start(get().settings?.thinking?.sound ?? 'echo')
           else thinkingSound.stop()
           break
         case 'service':
