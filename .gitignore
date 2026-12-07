@@ -57,3 +57,41 @@ notes/
 lab/eval/.sandbox-*/
 lab/eval/.keys-*/
 lab/eval/last-run.log
+
+# ---- privacy backstop: runtime data should live in userData, but never let it be committed if it lands here ----
+# logs, in any spelling
+*.log
+*.log.*
+logs/
+npm-debug.log*
+pnpm-debug.log*
+# usage / cost charts, session transcripts, traces and profiles
+usage-history*/
+usage*.json
+chrome-*ms.json
+*.heapsnapshot
+*.cpuprofile
+*.trace
+trace*.jsonl
+**/sessions/
+**/runbooks/runs/
+transcripts/
+chart-exports/
+# databases and conversation memory
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.db
+memory.sqlite*
+# local tokens, certificates and key material
+*.pem
+*.key
+*.p12
+*.pfx
+linear-bridge*.json
+.linear-bridge*
+playbook-labels.json
+# OS and temp noise
+Thumbs.db
+.DS_Store
+*.tmp
